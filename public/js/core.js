@@ -138,19 +138,58 @@ function fmtScore(sc) { if (!sc) return ''; if (sc.mate != null) return (sc.mate
 function scoreVal(sc) { return sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate * 10 : -100000 - sc.mate * 10) : sc.cp; }
 function whitePov(sc, fen) { if (!sc) return null; const s = fen.split(' ')[1] === 'b' ? -1 : 1; return sc.mate != null ? { mate: sc.mate * s } : { cp: sc.cp * s }; }
 
-/* ---------------- sounds ---------------- */
-let actx = null;
+/* ---------------- sounds: synthesized wooden pieces ---------------- */
+let actx = null, noiseBuf = null;
+function ac() {
+  if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); const n = actx.sampleRate * 0.25; noiseBuf = actx.createBuffer(1, n, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+/* one "wood on wood" knock: a short filtered noise click plus a decaying body resonance */
+function knock(t, o) {
+  const a = actx, vary = 1 + (Math.random() - 0.5) * 0.08, out = a.createGain(); out.gain.value = o.gain || 1; out.connect(a.destination);
+  const src = a.createBufferSource(); src.buffer = noiseBuf;
+  const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = (o.click || 2300) * vary; bp.Q.value = 1.1;
+  const ng = a.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(o.clickGain || 0.9, t + 0.002); ng.gain.exponentialRampToValueAtTime(0.0001, t + (o.clickLen || 0.035));
+  src.connect(bp).connect(ng).connect(out); src.start(t, Math.random() * 0.1, 0.08);
+  for (const [mul, g] of [[1, 0.55], [2.3, 0.18], [3.9, 0.07]]) {
+    const os = a.createOscillator(); os.type = 'sine'; os.frequency.setValueAtTime((o.body || 190) * mul * vary, t); os.frequency.exponentialRampToValueAtTime((o.body || 190) * mul * vary * 0.92, t + 0.1);
+    const og = a.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(g * (o.bodyGain || 1), t + 0.004); og.gain.exponentialRampToValueAtTime(0.0001, t + (o.bodyLen || 0.11) / mul ** 0.3);
+    os.connect(og).connect(out); os.start(t); os.stop(t + 0.3);
+  }
+}
+function tone(t, f, len, g, type) { const a = actx, o = a.createOscillator(), gg = a.createGain(); o.type = type || 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + 0.01); gg.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(gg).connect(a.destination); o.start(t); o.stop(t + len + 0.05); }
 function sound(kind) {
   if (!store.get('sound', true)) return;
   try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
-    const f = { move: 520, cap: 330, good: 880, bad: 180, end: 440 }[kind] || 500;
-    o.type = kind === 'bad' ? 'sawtooth' : 'triangle'; o.frequency.setValueAtTime(f, t);
-    if (kind === 'good') o.frequency.setValueAtTime(f * 1.5, t + 0.08);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'good' ? 0.25 : 0.12));
-    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.3);
+    ac(); const t = actx.currentTime + 0.005;
+    if (kind === 'move') knock(t, { click: 2100, body: 185, gain: 0.85 });
+    else if (kind === 'cap') { knock(t, { click: 3000, body: 230, gain: 1, clickGain: 1, bodyLen: 0.09 }); knock(t + 0.028, { click: 2600, body: 210, gain: 0.45, bodyLen: 0.07 }); }
+    else if (kind === 'castle') { knock(t, { click: 2100, body: 180, gain: 0.8 }); knock(t + 0.11, { click: 2300, body: 200, gain: 0.75 }); }
+    else if (kind === 'check') { knock(t, { click: 2500, body: 210, gain: 0.9 }); tone(t + 0.02, 1046, 0.18, 0.05, 'triangle'); }
+    else if (kind === 'promo') { knock(t, { click: 2200, body: 190, gain: 0.85 }); tone(t + 0.05, 784, 0.15, 0.05); tone(t + 0.13, 1175, 0.2, 0.05); }
+    else if (kind === 'good') { tone(t, 880, 0.15, 0.06); tone(t + 0.08, 1320, 0.22, 0.05); }
+    else if (kind === 'bad') { tone(t, 220, 0.18, 0.06, 'triangle'); tone(t + 0.09, 175, 0.22, 0.05, 'triangle'); }
+    else if (kind === 'end') { tone(t, 523, 0.35, 0.06); tone(t + 0.12, 659, 0.35, 0.05); tone(t + 0.24, 784, 0.5, 0.05); }
+    else if (kind === 'tick') knock(t, { click: 3200, body: 400, gain: 0.25, bodyLen: 0.04 });
   } catch (e) {}
+}
+function moveSound(r) { if (!r) return; const s = r.san || ''; sound(s.includes('#') || s.includes('+') ? 'check' : s.startsWith('O-O') ? 'castle' : s.includes('=') ? 'promo' : r.captured ? 'cap' : 'move'); }
+
+/* ---------------- material ---------------- */
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 }, START_N = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+function materialInfo(fen) {
+  const cnt = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+  for (const ch of fen.split(' ')[0]) { const t = ch.toLowerCase(); if (VAL[t]) cnt[isW(ch) ? 'w' : 'b'][t]++; }
+  const score = c => Object.entries(cnt[c]).reduce((s, [t, n]) => s + n * VAL[t], 0);
+  const took = by => { const vic = by === 'w' ? 'b' : 'w', out = []; for (const t of ['q', 'r', 'b', 'n', 'p']) for (let i = 0; i < Math.max(0, START_N[t] - cnt[vic][t]); i++) out.push(t); return out; };
+  const d = score('w') - score('b');
+  return { w: { took: took('w'), plus: d > 0 ? d : 0 }, b: { took: took('b'), plus: d < 0 ? -d : 0 } };
+}
+function materialHtml(fen, color) {
+  const m = materialInfo(fen)[color], vic = color === 'w' ? 'b' : 'w';
+  if (!m.took.length && !m.plus) return '';
+  return `<span class="mat">${m.took.map(t => `<i class="pc ${vic}${t}"></i>`).join('')}${m.plus ? `<b>+${m.plus}</b>` : ''}</span>`;
 }
 
 /* ---------------- board widget ---------------- */
@@ -162,7 +201,8 @@ class Board {
     el.addEventListener('pointerdown', e => this.down(e));
     el.addEventListener('pointermove', e => this.moveP(e));
     el.addEventListener('pointerup', e => this.up(e)); el.addEventListener('pointercancel', e => this.up(e));
-    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('contextmenu', e => { e.preventDefault(); this.cancelDrag(); });
+    window.addEventListener('mousedown', e => { if (e.button === 2 && this.drag) { e.preventDefault(); this.cancelDrag(); } }, true);
     this.render();
   }
   set(o) { Object.assign(this, o); if ('fen' in o || 'movable' in o) { this.sel = null; this.targets = []; } this.render(); }
@@ -180,6 +220,7 @@ class Board {
       if (ed) { const e = ed[sq]; if (e) p = { color: e[0], type: e[1] }; } else { const ch = bm[sq]; if (ch) p = { color: isW(ch) ? 'w' : 'b', type: ch.toLowerCase() }; }
       if (this.targets.includes(sq)) cls += ' tg' + (p ? ' cap' : '');
       let inner = p ? `<i class="pc ${p.color}${p.type}"></i>` : '';
+      if (this.badge && this.badge.sq === sq) inner += `<span class="badge b-${this.badge.cls}">${this.badge.sym}</span>`;
       if (this.coords) { if (r === 7) inner += `<span class="co f">${sq[0]}</span>`; if (c === 0) inner += `<span class="co r">${sq[1]}</span>`; }
       h += `<div class="${cls}" data-sq="${sq}">${inner}</div>`;
     }
@@ -222,8 +263,10 @@ class Board {
     if (pc && pc.type === 'p') { const f = FILES.indexOf(sq[0]), r = +sq[1] + (pc.color === 'w' ? 1 : -1); for (const df of [-1, 1]) if (f + df >= 0 && f + df < 8 && r >= 1 && r <= 8) out.add(FILES[f + df] + r); }
     return [...out]; } catch (e) { return []; } }
   doPre(from, to) { this.sel = null; this.targets = []; for (const k in this.marks) if (this.marks[k] === 'pre') delete this.marks[k]; this.marks[from] = 'pre'; this.marks[to] = 'pre'; this.render(); if (this.onPremove) this.onPremove({ from, to }); }
+  cancelDrag() { if (!this.drag && !this.sel) return; this.drag = null; this.ghost.style.display = 'none'; this.sel = null; this.targets = []; this.render(); }
   moveP(e) {
     const d = this.drag; if (!d || e.pointerId !== d.id) return;
+    if (e.buttons & 2) { this.cancelDrag(); return; }
     if (!d.moved) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return; d.moved = true; this.ghost.style.display = 'block'; const o = this.el.querySelector(`[data-sq="${d.from}"]`); if (o) o.classList.add('drag'); }
     this.ghost.style.left = e.clientX + 'px'; this.ghost.style.top = e.clientY + 'px';
   }
@@ -339,5 +382,5 @@ class Engine {
   }
 }
 
-window.CT = { START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
+window.CT = { moveSound, materialInfo, materialHtml, START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
 })();

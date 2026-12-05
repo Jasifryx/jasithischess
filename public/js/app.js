@@ -58,7 +58,7 @@ function go(m, arg) {
   for (const p of document.querySelectorAll('.panel')) p.classList.toggle('on', p.id === 'p-' + m);
   for (const b of $('nav').children) b.classList.toggle('on', b.dataset.m === m);
   $('main').classList.toggle('noboard', m === 'home');
-  board.set({ movable: null, marks: {}, arrowList: [], onSquare: null, editing: null, onMove: null, premoveColor: null, onPremove: null, coords: settings.coords, last: null });
+  board.set({ movable: null, marks: {}, arrowList: [], onSquare: null, editing: null, onMove: null, premoveColor: null, onPremove: null, badge: null, coords: settings.coords, last: null });
   C.R.v960 = false; showEval(false); setBar(null); setNav(null); players('', '');
   if (location.hash.slice(1) !== m) history.replaceState(null, '', '#' + m);
   modes[m].enter(arg);
@@ -76,6 +76,7 @@ const pz = store.get('pz', { rating: 1000, n: 0, solved: 0, streak: 0, best: 0, 
 const op = store.get('op', {});
 const eg = store.get('eg', {});
 const nt = store.get('nt', {});
+const tac = store.get('tac', {});
 const saveGames = () => store.set('games', games.slice(0, 80));
 const saveDeck = () => store.set('deck', deck.slice(-300));
 const BOX = [0, 1, 3, 7, 14, 30, 60];
@@ -377,7 +378,7 @@ function renderReviewMoves() {
 }
 $('rMoves').onclick = e => { const a = e.target.closest('a'); if (a) rGo(+a.dataset.i); };
 function rGo(i) {
-  if (!G.pos.length) return; i = Math.max(0, Math.min(G.pos.length - 1, i)); G.cur = i;
+  if (!G.pos.length) return; i = Math.max(0, Math.min(G.pos.length - 1, i)); if (i === G.cur + 1 && G.moves[i - 1]) C.moveSound(G.moves[i - 1]); G.cur = i;
   const mv = i ? G.moves[i - 1] : null; const arrows = [];
   const e = G.evals[i];
   if (e) setBar(e.term === 'mate' ? { mate: G.pos[i].split(' ')[1] === 'w' ? -1 : 1 } : e.term === 'draw' ? { cp: 0 } : C.whitePov(e, G.pos[i]));
@@ -396,6 +397,7 @@ function rGo(i) {
   const t = termOf(G.pos[i]); if (t) txt += `<br>${t === 'mate' ? 'Checkmate.' : 'Draw.'}`;
   $('rCoach').innerHTML = txt;
   board.set({ fen: G.pos[i], last: mv ? [mv.from, mv.to] : null }); board.arrows(arrows);
+  { const top = board.orient === 'w' ? 'b' : 'w', nm = c => c === 'w' ? G.g.white : G.g.black; players(`<span><b>${esc(nm(top))}</b>${C.materialHtml(G.pos[i], top)}</span>`, `<span><b>${esc(nm(board.orient))}</b>${C.materialHtml(G.pos[i], board.orient)}</span>`); }
   const cs = $('rCursor'); if (cs) { const W = $('rGraph').clientWidth; const x = i / Math.max(1, G.pos.length - 1) * W; cs.setAttribute('x1', x); cs.setAttribute('x2', x); }
   for (const a of $('rMoves').querySelectorAll('a')) a.classList.toggle('on', +a.dataset.i === i);
   const on = $('rMoves').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
@@ -510,7 +512,8 @@ function bookCheck(moves, me, start) {
   if (!last || k < 1) return null;
   const id = last.ids[0], x = LINES_().find(l => l.line.id === id);
   const mover = k % 2 === 0 ? 'w' : 'b';
-  const r = { name: `${x.course.name} — ${x.line.name}`, lineId: id, depth: k, devMove: Math.floor(k / 2) + 1 + (mover === 'b' ? '…' : '.'), played: k < moves.length ? moves[k].san : '', book: Object.keys(n.c), who: '' };
+  const multi = new Set(last.ids.map(id => (LINES_().find(l => l.line.id === id) || { course: {} }).course.id)).size > 1;
+  const r = { name: multi ? 'Your opening book' : `${x.course.name} — ${x.line.name}`, lineId: id, depth: k, devMove: Math.floor(k / 2) + 1 + (mover === 'b' ? '…' : '.'), played: k < moves.length ? moves[k].san : '', book: Object.keys(n.c), who: '' };
   if (k >= moves.length || !Object.keys(n.c).length) r.who = 'done';
   else r.who = mover === me ? 'you' : 'opp';
   return r;
@@ -523,11 +526,11 @@ const THEMES = [['mix', 'Mix'], ['mateIn1', 'Mate in 1'], ['mateIn2', 'Mate in 2
 $('zTheme').innerHTML = THEMES.map(t => `<option value="${t[0]}">${t[1]}</option>`).join('');
 const Z = { src: store.get('zsrc', 'lichess'), p: null, step: 0, fen: '', failed: false, done: false, hinted: false, next: null, busy: false, tok: 0 };
 modes.puzzles = {
-  enter(arg) { if (arg && arg.src) Z.src = arg.src; if (arg && arg.theme) { store.set('ztheme', arg.theme); Z.next = null; } $('zTheme').value = store.get('ztheme', 'mix'); $('zDiff').value = store.get('zdiff', 'normal'); zTabs(); zLoad(); },
+  enter(arg) { Z.lesson = arg && arg.lesson ? arg.lesson : null; if (arg && arg.src) Z.src = arg.src; if (arg && arg.theme) { store.set('ztheme', arg.theme); Z.next = null; } $('zTheme').value = store.get('ztheme', 'mix'); $('zDiff').value = store.get('zdiff', 'normal'); zTabs(); zLoad(); },
   leave() { Z.tok++; eng.stop(); stormStop(); }
 };
 function zTabs() { for (const b of $('zSrc').children) b.classList.toggle('on', b.dataset.s === Z.src); $('zOpts').classList.toggle('hidden', Z.src !== 'lichess'); for (const id of ['zHint', 'zSol', 'zAn']) $(id).classList.toggle('hidden', Z.src === 'storm'); store.set('zsrc', Z.src); zStats(); }
-$('zSrc').onclick = e => { const b = e.target.closest('button'); if (b) { stormStop(); Z.src = b.dataset.s; Z.next = null; zTabs(); zLoad(); } };
+$('zSrc').onclick = e => { const b = e.target.closest('button'); if (b) { stormStop(); Z.lesson = null; Z.src = b.dataset.s; Z.next = null; zTabs(); zLoad(); } };
 $('zTheme').onchange = e => { store.set('ztheme', e.target.value); Z.next = null; zLoad(); };
 $('zDiff').onchange = e => { store.set('zdiff', e.target.value); Z.next = null; zLoad(); };
 function zStats() {
@@ -570,10 +573,11 @@ async function zLoad() {
   const me = p.fen.split(' ')[1];
   $('zTitle').textContent = (me === 'w' ? 'White' : 'Black') + ' to play — find the best move';
   $('zPRating').textContent = p.rating ? 'Puzzle ' + p.rating : (p.deck ? p.deck.label : '');
+  if (Z.lesson) { const L = D.TACTICS.find(x => x.id === Z.lesson); $('zPRating').textContent = `${L ? L.name : 'Lesson'}: ${Math.min((tac[Z.lesson] || {}).n || 0, 5)}/5`; }
   $('zCoach').innerHTML = p.deck ? `In your game you played <span class="k">${esc(p.deck.playedSan)}</span>. Find something better.` : '';
   $('zThemes').innerHTML = p.themes.length ? `<a href="#" id="zShowThemes">Show themes</a>` : '';
   board.set({ orient: me, marks: {}, arrowList: [] });
-  if (p.setup) { board.set({ fen: p.setup.fen, last: null, movable: null }); await C.sleep(Z.src === 'storm' ? 250 : 500); if (tok !== Z.tok) return; board.set({ fen: p.fen, last: [p.setup.mv.from, p.setup.mv.to] }); C.sound('move'); }
+  if (p.setup) { board.set({ fen: p.setup.fen, last: null, movable: null }); await C.sleep(Z.src === 'storm' ? 250 : 500); if (tok !== Z.tok) return; board.set({ fen: p.fen, last: [p.setup.mv.from, p.setup.mv.to] }); C.moveSound(p.setup.mv); }
   else board.set({ fen: p.fen, last: null });
   Z.fen = p.fen; board.set({ movable: me });
   if (Z.src === 'lichess') fetchLiPuzzle().then(n => { if (Z.src === 'lichess') Z.next = n; }).catch(() => {});
@@ -584,7 +588,7 @@ async function zMove(mv) {
   const r = C.applyMove(Z.fen, mv); if (!r) return; const exp = p.moves[Z.step];
   const okExact = r.uci === exp || (exp && exp.length === 5 && r.uci === exp) || (exp && r.uci === exp.slice(0, 4) && !exp[4]);
   const mate = C.stateOf(r.fen) === 'mate';
-  board.set({ fen: r.fen, last: [r.from, r.to], movable: null }); C.sound(r.captured ? 'cap' : 'move');
+  board.set({ fen: r.fen, last: [r.from, r.to], movable: null }); C.moveSound(r);
   if (okExact || mate) { Z.fen = r.fen; Z.step++; if (mate || Z.step >= p.moves.length) return zSolved(); return zReply(); }
   if (p.src !== 'lichess') {
     Z.busy = true; $('zCoach').innerHTML = 'Checking…';
@@ -604,7 +608,7 @@ function zWrong(r) {
 async function zReply() {
   const p = Z.p, u = p.moves[Z.step]; await C.sleep(350); if (Z.p !== p) return;
   const r = C.playUci(Z.fen, u); if (!r) return zSolved();
-  Z.fen = r.fen; Z.step++; board.set({ fen: r.fen, last: [r.from, r.to], movable: Z.step >= p.moves.length ? null : r.fen.split(' ')[1] }); C.sound(r.captured ? 'cap' : 'move');
+  Z.fen = r.fen; Z.step++; board.set({ fen: r.fen, last: [r.from, r.to], movable: Z.step >= p.moves.length ? null : r.fen.split(' ')[1] }); C.moveSound(r);
   $('zCoach').innerHTML = 'Good. Keep going…'; C.sound('good');
   if (Z.step >= p.moves.length) zSolved();
 }
@@ -617,6 +621,8 @@ function zSolved(alt) {
   const p = Z.p; Z.done = true; board.set({ movable: null });
   if (Z.src === 'storm') { if (!S.on) return; S.score++; S.combo++; C.sound('good'); stormPills(); $('zCoach').innerHTML = S.combo >= 3 ? `${S.combo} in a row!` : '✓'; setTimeout(() => { if (S.on) zLoad(); }, 250); return; }
   const clean = !Z.failed && !Z.hinted;
+  if (clean && Z.lesson && p.src === 'lichess') { const t = tac[Z.lesson] || { n: 0 }; t.n++; tac[Z.lesson] = t; store.set('tac', tac); }
+  if (Z.lesson) { const L = D.TACTICS.find(x => x.id === Z.lesson), n = (tac[Z.lesson] || {}).n || 0; $('zPRating').textContent = `${L ? L.name : 'Lesson'}: ${Math.min(n, 5)}/5` + (n >= 5 ? ' ✓' : ''); }
   if (clean) { zRate(true); pz.solved++; pz.streak++; pz.best = Math.max(pz.best, pz.streak); C.sound('good'); board.flash(board.last ? board.last[1] : 'e4', 'good', 900); }
   else pz.streak = 0;
   pz.hist.push({ ok: clean, r: p.rating || '' }); pz.hist = pz.hist.slice(-50);
@@ -632,7 +638,7 @@ $('zHint').onclick = () => { const p = Z.p; if (!p || Z.done) return; const m = 
 $('zSol').onclick = async () => {
   const p = Z.p; if (!p || Z.done) return; if (!Z.failed) { Z.failed = true; zRate(false); } Z.done = true; board.set({ movable: null });
   const tok = Z.tok;
-  while (Z.step < p.moves.length) { const r = C.playUci(Z.fen, p.moves[Z.step]); if (!r) break; Z.fen = r.fen; Z.step++; board.set({ fen: r.fen, last: [r.from, r.to] }); C.sound('move'); await C.sleep(700); if (tok !== Z.tok) return; }
+  while (Z.step < p.moves.length) { const r = C.playUci(Z.fen, p.moves[Z.step]); if (!r) break; Z.fen = r.fen; Z.step++; board.set({ fen: r.fen, last: [r.from, r.to] }); C.moveSound(r); await C.sleep(700); if (tok !== Z.tok) return; }
   Z.done = false; zSolved();
 };
 $('zRetry').onclick = () => zLoad();
@@ -683,13 +689,13 @@ const LV = [null,
   { n: 'Expert', e: '≈2000', elo: 2000, mt: 700 },
   { n: 'Master', e: '≈2500', elo: 2500, mt: 900 },
   { n: 'Full strength', e: '3000+', mt: 1500 }];
-const P = { on: false, over: false, me: 'w', lvl: 4, line: [], v960: false, tok: 0, clock: null, timer: 0, hints: 0, undos: 0, reps: {} };
+const P = { view: null, on: false, over: false, me: 'w', lvl: 4, line: [], v960: false, tok: 0, clock: null, timer: 0, hints: 0, undos: 0, reps: {} };
 modes.play = {
   enter() {
     $('pLvl').value = store.get('lvl', 4); lvlTxt();
     if (P.line.length) { pRender(); if (P.on && !P.over) pMaybeEngine(); } else { board.set({ fen: C.START, orient: 'w' }); $('pMoves').innerHTML = '<span class="note">Set a level and start.</span>'; }
     C.R.v960 = P.v960; opp.boot().catch(() => {});
-    setNav({ flip: () => { board.set({ orient: board.orient === 'w' ? 'b' : 'w' }); pPlayers(); } });
+    setNav({ first: () => pView(0), back: () => pView((P.view == null ? P.line.length - 1 : P.view) - 1), fwd: () => pView((P.view == null ? P.line.length - 1 : P.view) + 1), last: () => pView(null), flip: () => { board.set({ orient: board.orient === 'w' ? 'b' : 'w' }); pPlayers(); } });
   },
   leave() { P.tok++; opp.stop(); clearInterval(P.timer); }
 };
@@ -705,11 +711,17 @@ $('pGo').onclick = () => {
   board.set({ orient: P.me }); P.savedId = null; pRender(); pClock(); pMaybeEngine();
 };
 function pFen() { return P.line[P.line.length - 1].fen; }
+function pView(i) {
+  if (!P.line.length) return; if (i != null && i >= P.line.length - 1) i = null; if (i != null && i < 0) i = 0;
+  const prev = P.view == null ? P.line.length - 1 : P.view, now = i == null ? P.line.length - 1 : i;
+  if (now === prev + 1) C.moveSound(P.line[now]);
+  P.view = i; pRender();
+}
 function pPlayers() {
   const L = LV[P.lvl] || LV[4]; const fmt = ms => { ms = Math.max(0, ms); const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const turn = pFen().split(' ')[1];
   const clk = c => P.clock ? `<span class="clk ${turn === c && P.on && !P.over ? 'on' : ''} ${P.clock[c] < 20000 ? 'low' : ''}">${fmt(P.clock[c])}</span>` : '';
-  const oc = P.me === 'w' ? 'b' : 'w'; const meLab = `<b>You</b> <span class="note">${sideName(P.me)}</span>`, opLab = `<b>Stockfish 19</b> <span class="note">Level ${P.lvl} · ${L.n}</span>`;
+  const oc = P.me === 'w' ? 'b' : 'w', vf = P.line[P.view == null ? P.line.length - 1 : P.view].fen; const meLab = `<b>You</b>${C.materialHtml(vf, P.me)}`, opLab = `<b>Stockfish 19</b> <span class="note">L${P.lvl}</span>${C.materialHtml(vf, oc)}`;
   const topIsMe = board.orient !== P.me;
   players(`<span>${topIsMe ? meLab : opLab}</span>${clk(topIsMe ? P.me : oc)}`, `<span>${topIsMe ? opLab : meLab}</span>${clk(topIsMe ? oc : P.me)}`);
 }
@@ -723,17 +735,21 @@ function pClock() {
   }, 200);
 }
 function pRender() {
-  const fen = pFen(), last = P.line.length > 1 ? P.line[P.line.length - 1] : null;
-  board.set({ fen, last: last ? [last.from, last.to] : null, movable: P.on && !P.over && fen.split(' ')[1] === P.me ? P.me : null, onMove: mv => pUserMove(mv), arrowList: [], premoveColor: P.on && !P.over && store.get('premove', true) ? P.me : null, onPremove: m => { P.pre = m; }, marks: P.pre ? { [P.pre.from]: 'pre', [P.pre.to]: 'pre' } : {} });
+  if (P.view != null && P.view >= P.line.length - 1) P.view = null;
+  const live = P.view == null, idx = live ? P.line.length - 1 : P.view, fen = P.line[idx].fen, last = idx > 0 ? P.line[idx] : null;
+  board.set({ fen, last: last ? [last.from, last.to] : null, movable: live && P.on && !P.over && fen.split(' ')[1] === P.me ? P.me : null, onMove: mv => pUserMove(mv), arrowList: [], premoveColor: live && P.on && !P.over && store.get('premove', true) ? P.me : null, onPremove: m => { P.pre = m; }, marks: P.pre ? { [P.pre.from]: 'pre', [P.pre.to]: 'pre' } : {} });
   const fp = P.line[0].fen.split(' '); let n = +fp[5] || 1, w = fp[1] === 'w', h = '';
-  for (let i = 1; i < P.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; else if (i === 1) h += `<span class="n">${n}…</span>`; h += `<a>${esc(P.line[i].san)}</a> `; if (!w) n++; w = !w; }
-  $('pMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; $('pMoves').scrollTop = 1e6;
+  for (let i = 1; i < P.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; else if (i === 1) h += `<span class="n">${n}…</span>`; h += `<a data-i="${i}" class="${i === idx ? 'on' : ''}">${esc(P.line[i].san)}</a> `; if (!w) n++; w = !w; }
+  $('pMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; if (live) $('pMoves').scrollTop = 1e6;
   pPlayers();
+  if (!live) { $('pStatus').textContent = 'Looking back'; $('pSub').textContent = `Move ${Math.ceil(idx / 2)} of ${Math.ceil((P.line.length - 1) / 2)} — press ⏭ to return to the game.`; return; }
   if (!P.over) { $('pStatus').textContent = fen.split(' ')[1] === P.me ? 'Your move' : 'Stockfish is thinking…'; $('pSub').textContent = C.inCheck(fen) ? 'Check!' : ''; }
 }
+$('pMoves').onclick = e => { const a = e.target.closest('a[data-i]'); if (a) pView(+a.dataset.i); };
 function pPush(r) {
+  P.view = null;
   if (P.clock) { const t = pFen().split(' ')[1]; const now = Date.now(); P.clock[t] -= now - P.clock.last; P.clock[t] += P.clock.inc; P.clock.last = now; }
-  P.line.push(r); const k = C.posKey(r.fen); P.reps[k] = (P.reps[k] || 0) + 1; C.sound(r.captured ? 'cap' : 'move'); pRender();
+  P.line.push(r); const k = C.posKey(r.fen); P.reps[k] = (P.reps[k] || 0) + 1; C.moveSound(r); pRender();
   const s = C.stateOf(r.fen); const mover = r.fen.split(' ')[1] === 'w' ? 'b' : 'w';
   if (s === 'mate') return pEnd(mover === P.me ? 'win' : 'loss', 'by checkmate'), true;
   if (s) return pEnd('draw', s === 'stale' ? 'by stalemate' : 'by rule'), true;
@@ -810,6 +826,7 @@ $('oDue').onclick = () => { const q = openingsDue(); if (q.length) { O.queue = q
 function oCourse(c) {
   O.course = c; oView('course'); board.set({ fen: C.START, orient: c.side, movable: null, last: null, arrowList: [] }); setNav(null);
   $('oName').textContent = c.name; $('oBlurb').textContent = c.blurb; $('oSide').textContent = 'You play ' + sideName(c.side);
+  $('oIdeas').innerHTML = (D.IDEAS[c.id] || []).map(t => `<li>${esc(t)}</li>`).join('');
   $('oLines').innerHTML = LINES.filter(x => x.course.id === c.id).map(x => { const st = lineStatus(x.line.id);
     return `<div class="item"><div class="t"><b>${esc(x.line.name)}</b><span>${x.moves.length} moves · you play ${sideName(x.side)}</span></div><span class="pill ${st[1]}">${st[0]}</span><button data-l="${x.line.id}" data-m="learn">Learn</button><button class="pri" data-l="${x.line.id}" data-m="drill">Drill</button></div>`; }).join('');
 }
@@ -835,7 +852,7 @@ function oStep(i) {
   board.set({ fen: O.fens[i], last: m ? [m.from, m.to] : null, movable: null, arrowList: [] });
   if (i < O.mv.length) { const n = O.mv[i]; board.arrows([{ from: n.from, to: n.to, color: '#3a7bd5', w: 12, op: .45 }]); }
   const note = i ? O.L.notes[i] : null;
-  $('oTCoach').innerHTML = i === 0 ? `Press <b>Next move</b> to step through. The faint blue arrow shows what comes next.` : `<span class="k">${moveNo(O.fens[i - 1])} ${esc(m.san)}</span>${note ? ' — ' + esc(note) : ''}${i === O.fens.length - 1 ? '<br><span class="note">End of the line. Now drill it!</span>' : ''}`;
+  $('oTCoach').innerHTML = i === 0 ? `Press <b>Next move</b> to step through. The faint blue arrow shows what comes next.${(D.IDEAS[O.L.course.id] || [])[0] ? `<div class="why"><b>The big idea:</b> ${esc(D.IDEAS[O.L.course.id][0])}</div>` : ''}` : `<span class="k">${moveNo(O.fens[i - 1])} ${esc(m.san)}</span>${note ? ' — ' + esc(note) : ''}${i === O.fens.length - 1 ? `<div class="why"><b>The plan from here:</b> ${esc(D.PLANS[O.L.line.id] || '')}</div><span class="note">End of the line. Now drill it!</span>` : ''}`;
   $('oTMoves').innerHTML = oMovesHtml(i, true);
 }
 $('oTMoves').onclick = e => { const a = e.target.closest('a'); if (a && O.mode === 'learn') oStep(+a.dataset.i); };
@@ -844,14 +861,14 @@ $('oToDrill').onclick = () => oTrain(O.L, 'drill');
 function oDrillRender() { const m = O.idx ? O.mv[O.idx - 1] : null; board.set({ fen: O.fens[O.idx], last: m ? [m.from, m.to] : null, movable: O.idx < O.mv.length && O.fens[O.idx].split(' ')[1] === O.L.side ? O.L.side : null }); $('oTMoves').innerHTML = oMovesHtml(O.idx, false); }
 async function oAuto() {
   const tok = O.tok;
-  while (O.idx < O.mv.length && O.fens[O.idx].split(' ')[1] !== O.L.side) { await C.sleep(450); if (tok !== O.tok) return; const n = O.L.notes[O.idx + 1]; O.idx++; C.sound('move'); oDrillRender(); if (n) $('oTCoach').innerHTML = `<span class="k">${esc(O.mv[O.idx - 1].san)}</span> — ${esc(n)}`; }
+  while (O.idx < O.mv.length && O.fens[O.idx].split(' ')[1] !== O.L.side) { await C.sleep(450); if (tok !== O.tok) return; const n = O.L.notes[O.idx + 1]; O.idx++; C.moveSound(O.mv[O.idx - 1]); oDrillRender(); if (n) $('oTCoach').innerHTML = `<span class="k">${esc(O.mv[O.idx - 1].san)}</span> — ${esc(n)}`; }
   if (O.idx >= O.mv.length) oDrillDone();
 }
 function oMove(mv) {
   if (O.mode !== 'drill' || O.idx >= O.mv.length) return;
   const want = O.mv[O.idx], r = C.applyMove(O.fens[O.idx], mv);
   if (r && r.uci === want.uci) {
-    O.idx++; O.wrong = 0; C.sound(r.captured ? 'cap' : 'move'); board.flash(r.to, 'good', 500); oDrillRender();
+    O.idx++; O.wrong = 0; C.moveSound(r); board.flash(r.to, 'good', 500); oDrillRender();
     const n = O.L.notes[O.idx]; $('oTCoach').innerHTML = `<span class="k">${esc(r.san)}</span> ✓${n ? ' — ' + esc(n) : ''}`; oAuto();
   } else {
     O.errors++; O.wrong++; C.sound('bad'); if (r) board.flash(r.to, 'bad', 700);
@@ -863,7 +880,7 @@ function oMove(mv) {
 function oDrillDone() {
   const id = O.L.line.id, s = op[id] || { box: 0, due: 0, n: 0 };
   s.box = O.errors === 0 ? Math.min(BOX.length - 1, s.box + 1) : 0; s.due = C.dayNum() + (O.errors === 0 ? BOX[s.box] : 1); s.n++; op[id] = s; store.set('op', op);
-  $('oTCoach').innerHTML = O.errors === 0 ? `<span class="k">Perfect run!</span> Next review in ${BOX[s.box]} day${BOX[s.box] > 1 ? 's' : ''}.` : `Line complete with ${O.errors} slip${O.errors > 1 ? 's' : ''}. It’ll come back tomorrow.`;
+  $('oTCoach').innerHTML = (O.errors === 0 ? `<span class="k">Perfect run!</span> Next review in ${BOX[s.box]} day${BOX[s.box] > 1 ? 's' : ''}.` : `Line complete with ${O.errors} slip${O.errors > 1 ? 's' : ''}. It’ll come back tomorrow.`) + (D.PLANS[id] ? `<div class="why"><b>The plan from here:</b> ${esc(D.PLANS[id])}</div>` : '');
   C.sound(O.errors ? 'end' : 'good'); $('oTNext').classList.toggle('hidden', !O.queue.length); $('oTNext').textContent = `Next due line (${O.queue.length}) ▶`;
 }
 $('oTNext').onclick = () => { const x = O.queue.shift(); if (x) oTrain(x, 'drill'); };
@@ -895,7 +912,7 @@ function eStart(e) {
   eCoach(`Your move. ${e.goal === 'mate' ? 'Remember the plan above.' : ''}`);
 }
 function eCoach(t) { $('eCoach').innerHTML = `<span class="note">Moves: ${E.moves}${E.e.goal !== 'promote' ? '/' + E.e.limit : ''}</span><br>` + t; }
-function ePush(r) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); C.sound(r.captured ? 'cap' : 'move'); }
+function ePush(r) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); C.moveSound(r); }
 function eFinish(ok, msg) {
   E.over = true; board.set({ movable: null }); eCoach(msg); C.sound(ok ? 'good' : 'bad');
   if (ok) { const s = eg[E.e.id] || {}; s.done = true; if (E.e.goal === 'mate') s.best = s.best ? Math.min(s.best, E.moves) : E.moves; eg[E.e.id] = s; store.set('eg', eg); }
@@ -1019,6 +1036,187 @@ function nEnd() {
   $('nStart').textContent = 'Again'; $('nStart').classList.remove('hidden'); nTabs(); C.sound('end');
 }
 
+
+/* ======================================================================
+   PLAY A COACH
+   ====================================================================== */
+const KL = { brilliant: ['Brilliant', '!!'], great: ['Great move', '!'], best: ['Best move', '★'], excellent: ['Excellent', '👍'], good: ['Good', '✓'], book: ['Book', '📖'], inacc: ['Inaccuracy', '?!'], mist: ['Mistake', '?'], miss: ['Miss', '✗'], blun: ['Blunder', '??'] };
+KL.excellent[1] = '✓'; KL.book[1] = 'B';
+const KC = { brilliant: '#1baca6', great: '#5c8bb0', best: '#81b64c', excellent: '#81b64c', good: '#77915f', book: '#a88865', inacc: '#d4a60f', mist: '#e58f2a', miss: '#ee6b55', blun: '#ca3431' };
+const K = { on: false, over: false, me: 'w', lvl: 3, line: [], marks: [], tok: 0, pre: {}, waiting: false, view: null, reps: {}, savedId: null };
+modes.coach = {
+  enter() {
+    $('kLvl').value = store.get('klvl', 3); kLvlTxt(); showEval(true); opp.boot().catch(() => {});
+    setNav({ first: () => kView(0), back: () => kView((K.view == null ? K.line.length - 1 : K.view) - 1), fwd: () => kView((K.view == null ? K.line.length - 1 : K.view) + 1), last: () => kView(null), flip: () => { board.set({ orient: board.orient === 'w' ? 'b' : 'w' }); kRender(); } });
+    if (K.line.length) { kRender(); if (K.on && !K.over && !K.waiting) kNext(); } else { board.set({ fen: C.START, orient: 'w' }); $('kMoves').innerHTML = '<span class="note">Pick a level and start.</span>'; }
+  },
+  leave() { K.tok++; opp.stop(); eng.stop(); }
+};
+function kLvlTxt() { const L = LV[+$('kLvl').value]; $('kLvlTxt').textContent = `${$('kLvl').value} · ${L.n} (${L.e})`; }
+$('kLvl').oninput = kLvlTxt;
+const kFen = () => K.line[K.line.length - 1].fen;
+$('kGo').onclick = () => {
+  K.lvl = +$('kLvl').value; store.set('klvl', K.lvl); K.me = $('kCol').value === 'r' ? (Math.random() < .5 ? 'w' : 'b') : $('kCol').value;
+  K.line = [{ fen: C.START }]; K.marks = [null]; K.on = true; K.over = false; K.waiting = false; K.view = null; K.pre = {}; K.reps = { [C.posKey(C.START)]: 1 }; K.savedId = null; K.tok++;
+  $('kSetup').classList.add('hidden'); $('kGame').classList.remove('hidden'); $('kSum').classList.add('hidden'); $('kReview').classList.add('hidden');
+  board.set({ orient: K.me, badge: null }); setBar({ cp: 20 }); kLabel(null, 'Your move', K.me === 'w' ? 'You have White. Make your first move.' : 'You have Black. Stockfish moves first.'); kRender(); kNext();
+};
+function kLabel(cls, title, html) { $('kLabel').innerHTML = (cls ? `<span class="badge b-${cls}">${KL[cls][1]}</span>` : '') + esc(title); $('kCoach').innerHTML = html || ''; }
+function kView(i) { if (!K.line.length) return; if (i != null && i >= K.line.length - 1) i = null; if (i != null && i < 0) i = 0; const prev = K.view == null ? K.line.length - 1 : K.view, now = i == null ? K.line.length - 1 : i; if (now === prev + 1) C.moveSound(K.line[now]); K.view = i; kRender(); }
+function kRender() {
+  if (K.view != null && K.view >= K.line.length - 1) K.view = null;
+  const live = K.view == null, idx = live ? K.line.length - 1 : K.view, fen = K.line[idx].fen, last = idx > 0 ? K.line[idx] : null, mk = K.marks[idx];
+  board.set({ fen, last: last ? [last.from, last.to] : null, movable: live && K.on && !K.over && !K.waiting && fen.split(' ')[1] === K.me ? K.me : null, onMove: mv => kUser(mv), badge: mk ? { sq: last.to, cls: mk.c, sym: KL[mk.c][1] } : null, arrowList: live ? board.arrowList : [] });
+  const fp = K.line[0].fen.split(' '); let n = 1, w = true, h = '';
+  for (let i = 1; i < K.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; const m = K.marks[i]; h += `<a data-i="${i}" class="${i === idx ? 'on' : ''}">${esc(K.line[i].san)}${m ? `<span class="sym" style="color:${KC[m.c]}">${KL[m.c][1]}</span>` : ''}</a> `; if (!w) n++; w = !w; }
+  $('kMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; if (live) $('kMoves').scrollTop = 1e6;
+  const oc = K.me === 'w' ? 'b' : 'w', topMe = board.orient !== K.me;
+  const me = `<b>You</b>${C.materialHtml(fen, K.me)}`, op = `<b>Stockfish 19</b> <span class="note">L${K.lvl}</span>${C.materialHtml(fen, oc)}`;
+  players(`<span>${topMe ? me : op}</span>`, `<span>${topMe ? op : me}</span>`);
+  if (!live && mk && mk.text) { $('kCoach').innerHTML = mk.text; $('kLabel').innerHTML = `<span class="badge b-${mk.c}">${KL[mk.c][1]}</span>${esc(K.line[idx].san)} — ${esc(KL[mk.c][0])}`; }
+}
+$('kMoves').onclick = e => { const a = e.target.closest('a[data-i]'); if (a) kView(+a.dataset.i); };
+function kBookName(n) { // longest repertoire line that matches the first n plies
+  const sans = K.line.slice(1, n + 1).map(m => m.san.replace(/[+#]/g, ''));
+  for (const side of ['w', 'b']) { let node = TRIE[side], ok = true; for (const sn of sans) { const k = Object.keys(node.c).find(x => x.replace(/[+#]/g, '') === sn); if (!k) { ok = false; break; } node = node.c[k]; } if (ok && node.ids.length) { const x = LINES_().find(l => l.line.id === node.ids[0]); return x ? x.course.name : 'Opening theory'; } }
+  return null;
+}
+function kAnalyse(fen) { // cache an analysis of the position before your move
+  if (!K.pre[fen]) K.pre[fen] = eng.search(fen, { depth: 14, multipv: 2 });
+  return K.pre[fen];
+}
+function kNext() {
+  if (!K.on || K.over) return; const fen = kFen();
+  if (fen.split(' ')[1] === K.me) { kAnalyse(fen); kRender(); return; }
+  kEngine();
+}
+async function kEngine() {
+  const fen = kFen(), tok = ++K.tok, L = LV[K.lvl], t0 = Date.now(); let u = null;
+  if (L.elo || L.mt) { const r = await opp.search(fen, { movetime: L.mt, elo: L.elo }); u = r.best; }
+  else { const r = await opp.search(fen, { depth: L.d, multipv: L.mpv }); const ls = r.lines.filter(l => l && l.pv[0]); if (ls.length) { const top = C.scoreVal(ls[0]); const ok = ls.filter(l => top - C.scoreVal(l) <= L.loss); const wts = ok.map(l => Math.exp(-(top - C.scoreVal(l)) / (L.loss / 2.5))); let x = Math.random() * wts.reduce((a, b) => a + b, 0); u = ok[0].pv[0]; for (let i = 0; i < ok.length; i++) { x -= wts[i]; if (x <= 0) { u = ok[i].pv[0]; break; } } } if (Math.random() < L.rnd) { const m = pick(C.legal(fen)); u = m.from + m.to + (m.promotion || ''); } }
+  const wait = Math.max(0, 450 - (Date.now() - t0)); if (wait) await C.sleep(wait);
+  if (tok !== K.tok || kFen() !== fen || K.over) return;
+  const r = u && C.playUci(fen, u); if (!r) return;
+  kPush(r, null); if (!K.over) kNext();
+}
+function kPush(r, mark) {
+  K.view = null; K.line.push(r); K.marks.push(mark); const k = C.posKey(r.fen); K.reps[k] = (K.reps[k] || 0) + 1; C.moveSound(r); kRender();
+  const st = C.stateOf(r.fen), mover = r.fen.split(' ')[1] === 'w' ? 'b' : 'w';
+  if (st === 'mate') return kEnd(mover === K.me ? 'You won by checkmate!' : 'You lost — checkmate.');
+  if (st || K.reps[k] >= 3) return kEnd('Draw.');
+}
+async function kUser(mv) {
+  if (!K.on || K.over || K.waiting) return; const fen = kFen(), r = C.applyMove(fen, mv); if (!r) return;
+  const ply = K.line.length; K.waiting = true; board.set({ movable: null, arrowList: [] });
+  kPush(r, null); if (K.over) { K.waiting = false; kClassifyLater(fen, r, ply); return; }
+  kLabel(null, `${r.san}…`, '<span class="note">The coach is looking…</span>');
+  const res = await kClassify(fen, r, ply); if (!K.on || K.line[ply] !== r) return;
+  K.marks[ply] = res; kRender();
+  kLabel(res.c, `${r.san} — ${KL[res.c][0]}`, res.text); if (res.ws) setBar(res.ws);
+  if (['good', 'excellent', 'best', 'great', 'brilliant', 'book'].includes(res.c)) C.sound(res.c === 'brilliant' || res.c === 'great' ? 'good' : 'tick');
+  const bad = ['inacc', 'mist', 'miss', 'blun'].includes(res.c);
+  if (bad && res.best) { const m = C.uciMove(fen, res.best); if (m) board.arrows([{ from: m.from, to: m.castle ? m.kdest : m.to, color: '#2f9e55', w: 15, op: .75 }]); }
+  if (bad && $('kPause').checked) { $('kRetry').classList.remove('hidden'); $('kCont').classList.remove('hidden'); return; }
+  K.waiting = false; setTimeout(() => { if (K.line[ply] === r && !K.over) kNext(); }, bad ? 900 : 350);
+}
+async function kClassifyLater(fen, r, ply) { const res = await kClassify(fen, r, ply); K.marks[ply] = res; kRender(); kSummary(); }
+async function kClassify(fen, r, ply) {
+  let pre = await kAnalyse(fen); if (pre.cancelled || pre.error || !pre.lines.length) { delete K.pre[fen]; pre = await kAnalyse(fen); }
+  const l0 = pre.lines && pre.lines[0], l1 = pre.lines && pre.lines[1];
+  const book = ply <= 24 && kBookName(ply);
+  const term = C.stateOf(r.fen);
+  let post = null; if (!term) { post = await eng.search(r.fen, { depth: 14 }); }
+  const bestWin = l0 ? C.winPct(l0) : 50, secWin = l1 ? C.winPct(l1) : null;
+  const playedWin = term === 'mate' ? 100 : term ? 50 : (post && post.lines[0] ? 100 - C.winPct(post.lines[0]) : bestWin);
+  const loss = Math.max(0, bestWin - playedWin), isBest = l0 && (r.uci === l0.pv[0] || loss < 1);
+  const ws = term === 'mate' ? { mate: r.fen.split(' ')[1] === 'w' ? -1 : 1 } : term ? { cp: 0 } : post && post.lines[0] ? C.whitePov(post.lines[0], r.fen) : null;
+  const bestSan = l0 ? sanOf(fen, l0.pv[0]) : '';
+  let c;
+  if (book && (!l0 || loss < 8)) c = 'book';
+  else if (isBest) { if (C.isSacrifice(fen, r.uci) && playedWin >= 50 && bestWin < 97) c = 'brilliant'; else if (secWin != null && bestWin - secWin >= 15 && bestWin >= 35 && bestWin < 97) c = 'great'; else c = 'best'; }
+  else if (loss < 3) c = 'excellent';
+  else if (loss < 10) c = 'good';
+  else if (bestWin >= 65 && playedWin >= 35 && loss < 30) c = 'miss';
+  else c = loss >= 30 ? 'blun' : loss >= 20 ? 'mist' : 'inacc';
+  let text = '';
+  const wtxt = `<span class="note">Win chance ${Math.round(bestWin)}% → ${Math.round(playedWin)}%</span>`;
+  if (c === 'book') text = `Book move — this is ${esc(book)} theory.`;
+  else if (c === 'brilliant') text = `A brilliant sacrifice! You left material hanging, but taking it is bad for your opponent. ${wtxt}`;
+  else if (c === 'great') text = `The only good move here — everything else was clearly worse${l1 ? ` (next best, ${esc(sanOf(fen, l1.pv[0]))}, was much weaker)` : ''}.`;
+  else if (c === 'best') text = `That’s Stockfish’s top choice.`;
+  else if (c === 'excellent') text = `Almost as good as the best move${bestSan ? ` (${esc(bestSan)})` : ''}.`;
+  else if (c === 'good') text = `A decent move, but ${esc(bestSan)} was a bit stronger. ${wtxt}`;
+  else {
+    let why = '';
+    try { const x = C.explain({ fen, played: r.uci, best: l0 && l0.pv[0], pvBest: l0 && l0.pv, pvAfter: post && post.lines[0] ? post.lines[0].pv : [], evalAfter: post && post.lines[0] ? { cp: post.lines[0].cp, mate: post.lines[0].mate } : {}, evalBefore: l0 ? { cp: l0.cp, mate: l0.mate } : {} }); why = x.why; } catch (e) {}
+    const lead = c === 'miss' ? `You had a chance to win something big here and let it go.` : c === 'blun' ? 'This throws away a lot.' : c === 'mist' ? 'This makes your position clearly worse.' : 'A small slip.';
+    text = `${lead} ${why ? `<div class="why">${esc(why)}</div>` : ''}Best was <span class="k">${esc(bestSan)}</span> (green arrow). ${wtxt}`;
+  }
+  return { c, text, ws, best: l0 && l0.pv[0], loss };
+}
+$('kRetry').onclick = () => {
+  if (!K.waiting) return; K.line.pop(); K.marks.pop(); K.line.length > 0 && null; K.reps = {}; for (const m of K.line) { const k = C.posKey(m.fen); K.reps[k] = (K.reps[k] || 0) + 1; }
+  K.waiting = false; $('kRetry').classList.add('hidden'); $('kCont').classList.add('hidden'); board.arrows([]); kLabel(null, 'Try again', 'Find a better move.'); kRender();
+};
+$('kCont').onclick = () => { K.waiting = false; $('kRetry').classList.add('hidden'); $('kCont').classList.add('hidden'); board.arrows([]); kNext(); };
+$('kHint').onclick = async () => { if (!K.on || K.over || K.waiting || kFen().split(' ')[1] !== K.me) return; const fen = kFen(), pre = await kAnalyse(fen); const m = pre.best && C.uciMove(fen, pre.best); if (m && kFen() === fen) { board.marks = { [m.from]: 'hint' }; board.render(); $('kCoach').innerHTML = 'Hint: the highlighted piece has the best move.'; } };
+$('kResign').onclick = () => { if (K.on && !K.over) kEnd('You resigned.'); };
+$('kNew').onclick = () => { K.tok++; opp.stop(); K.on = false; K.over = false; K.line = []; K.marks = []; $('kSetup').classList.remove('hidden'); $('kGame').classList.add('hidden'); $('kSum').classList.add('hidden'); board.set({ fen: C.START, movable: null, last: null, badge: null, arrowList: [] }); players('', ''); $('kMoves').innerHTML = ''; };
+function kEnd(msg) {
+  K.over = true; K.waiting = false; K.tok++; opp.stop(); $('kRetry').classList.add('hidden'); $('kCont').classList.add('hidden');
+  kLabel(null, msg, 'Here’s how your moves rated. Review the game for the full breakdown.'); C.sound('end'); kRender(); kSummary();
+  const res = /won/.test(msg) ? (K.me === 'w' ? '1-0' : '0-1') : /Draw/.test(msg) ? '1/2-1/2' : (K.me === 'w' ? '0-1' : '1-0');
+  if (K.line.length > 2) { K.savedId = 'coach:' + Date.now(); mergeGames([{ id: K.savedId, src: 'local', pgn: C.toPgn(C.START, K.line.slice(1), { White: K.me === 'w' ? 'You' : 'Stockfish L' + K.lvl, Black: K.me === 'b' ? 'You' : 'Stockfish L' + K.lvl, Result: res }), white: K.me === 'w' ? 'You' : 'Stockfish L' + K.lvl, black: K.me === 'b' ? 'You' : 'Stockfish L' + K.lvl, result: res, date: Date.now(), tc: 'coach game', opening: kBookName(4) || '', userColor: K.me }]); $('kReview').classList.remove('hidden'); }
+}
+function kSummary() {
+  const cnt = {}; let accs = [];
+  K.marks.forEach(m => { if (m) { cnt[m.c] = (cnt[m.c] || 0) + 1; if (m.loss != null && m.c !== 'book') accs.push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * m.loss) - 3.1669))); } });
+  $('kCnts').innerHTML = Object.keys(KL).map(k => `<span><span class="badge b-${k}">${KL[k][1]}</span>${cnt[k] || 0} ${esc(KL[k][0])}</span>`).join('');
+  $('kAcc').textContent = accs.length ? 'Accuracy ' + Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) + '%' : '';
+  $('kSum').classList.remove('hidden');
+}
+$('kReview').onclick = () => { if (K.savedId) go('games', { review: K.savedId }); };
+
+/* ======================================================================
+   TACTICS COURSE
+   ====================================================================== */
+const T = { L: null, tok: 0, step: 0, fen: '', trying: false };
+modes.tactics = {
+  enter(arg) { if (arg && arg.id) { const L = D.TACTICS.find(x => x.id === arg.id); if (L) return tLesson(L); } tHome(); },
+  leave() { T.tok++; }
+};
+function tHome() {
+  $('tHome').classList.remove('hidden'); $('tLesson').classList.add('hidden'); board.set({ fen: C.START, orient: 'w', movable: null, last: null, arrowList: [] }); setNav(null);
+  $('tList').innerHTML = D.TACTICS.map(L => { const n = (tac[L.id] || {}).n || 0; return `<button class="item" data-t="${L.id}"><div class="t"><b>${esc(L.name)}</b><span>${esc(L.what.split('. ')[0])}.</span></div><span class="pill ${n >= 5 ? 'g' : n ? 'b' : ''}">${n >= 5 ? 'Done ✓' : n + '/5'}</span></button>`; }).join('');
+}
+$('tList').onclick = e => { const b = e.target.closest('[data-t]'); if (b) tLesson(D.TACTICS.find(x => x.id === b.dataset.t)); };
+$('tBack').onclick = () => { T.tok++; tHome(); };
+function tLesson(L) {
+  T.L = L; T.tok++; T.trying = false; $('tHome').classList.add('hidden'); $('tLesson').classList.remove('hidden');
+  $('tName').textContent = L.name; $('tWhat').textContent = L.what; $('tSpot').innerHTML = L.spot.map(x => `<li>${esc(x)}</li>`).join('');
+  const n = (tac[L.id] || {}).n || 0; $('tProg').textContent = n >= 5 ? 'Completed ✓' : `Practice ${n}/5`;
+  $('tExCard').classList.toggle('hidden', !L.ex);
+  if (L.ex) { T.fen = L.ex.fen; board.set({ fen: L.ex.fen, orient: L.ex.fen.split(' ')[1], movable: null, last: null, arrowList: [], marks: {} }); $('tExTxt').innerHTML = `${sideName(L.ex.fen.split(' ')[1])} to play. Can you find the ${esc(L.name.toLowerCase().replace(/s$/, ''))}?`; }
+  else board.set({ fen: C.START, orient: 'w', movable: null, last: null, arrowList: [] });
+  setNav({ flip: () => board.set({ orient: board.orient === 'w' ? 'b' : 'w' }) });
+}
+async function tAnimate(fromStep) {
+  const L = T.L, mv = L.ex.moves.split(' '), tok = ++T.tok; let f = fromStep ? T.fen : L.ex.fen;
+  if (!fromStep) { board.set({ fen: f, last: null, movable: null }); await C.sleep(400); }
+  for (let i = fromStep || 0; i < mv.length; i++) { if (tok !== T.tok) return; const r = C.playUci(f, mv[i]); if (!r) break; f = r.fen; board.set({ fen: f, last: [r.from, r.to], movable: null }); C.moveSound(r); $('tExTxt').innerHTML = `<span class="k">${esc(r.san)}</span> — ${esc(L.ex.say[i] || '')}`; await C.sleep(1300); }
+}
+$('tShow').onclick = () => { T.trying = false; tAnimate(0); };
+$('tTry').onclick = () => {
+  const L = T.L; if (!L.ex) return; T.tok++; T.trying = true; T.fen = L.ex.fen;
+  board.set({ fen: L.ex.fen, last: null, arrowList: [], marks: {}, movable: L.ex.fen.split(' ')[1], onMove: mv => {
+    if (!T.trying) return; const want = L.ex.moves.split(' ')[0], r = C.applyMove(T.fen, mv); if (!r) return;
+    if (r.uci === want || C.stateOf(r.fen) === 'mate') { T.trying = false; board.set({ fen: r.fen, last: [r.from, r.to], movable: null }); C.moveSound(r); C.sound('good'); board.flash(r.to, 'good', 800); $('tExTxt').innerHTML = `<span class="k">${esc(r.san)}</span> — correct! ${esc(L.ex.say[0] || '')}`; T.fen = r.fen; setTimeout(() => tAnimate(1), 1200); }
+    else { C.sound('bad'); board.flash(r.to, 'bad', 700); $('tExTxt').innerHTML = `${esc(r.san)} isn’t it — look again for the ${esc(L.name.toLowerCase().replace(/s$/, ''))}.`; }
+  } });
+  $('tExTxt').textContent = 'Your move — find it.';
+};
+$('tPractice').onclick = () => go('puzzles', { src: 'lichess', theme: T.L.angle, lesson: T.L.id });
+
 /* ======================================================================
    ANALYSIS
    ====================================================================== */
@@ -1038,11 +1236,12 @@ modes.analyze = {
 };
 const aFen = () => A.line[A.cur].fen;
 function aSave() { store.set('an', { line: A.line, cur: A.cur, v960: A.v960, depth: A.depth }); }
-function aMove(mv) { const r = C.applyMove(aFen(), mv); if (!r) return; A.line = A.line.slice(0, A.cur + 1); A.line.push(r); A.cur++; C.sound(r.captured ? 'cap' : 'move'); aUpdate(); }
-function aGo(i) { A.cur = Math.max(0, Math.min(A.line.length - 1, i)); aUpdate(); }
+function aMove(mv) { const r = C.applyMove(aFen(), mv); if (!r) return; A.line = A.line.slice(0, A.cur + 1); A.line.push(r); A.cur++; C.moveSound(r); aUpdate(); }
+function aGo(i) { const n = Math.max(0, Math.min(A.line.length - 1, i)); if (n === A.cur + 1) C.moveSound(A.line[n]); A.cur = n; aUpdate(); }
 function aUpdate(keepEngine) {
   const m = A.line[A.cur];
   board.set({ fen: aFen(), last: A.cur ? [m.from, m.to] : null, movable: A.editing ? null : 'both' });
+  { const top = board.orient === 'w' ? 'b' : 'w'; players(`<span><span class="note">${top === 'w' ? 'White' : 'Black'}</span>${C.materialHtml(aFen(), top)}</span>`, `<span><span class="note">${board.orient === 'w' ? 'White' : 'Black'}</span>${C.materialHtml(aFen(), board.orient)}</span>`); }
   const fp = A.line[0].fen.split(' '); let n = +fp[5] || 1, w = fp[1] === 'w', h = '';
   for (let i = 1; i < A.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; else if (i === 1) h += `<span class="n">${n}…</span>`; h += `<a data-i="${i}" class="${i === A.cur ? 'on' : ''}">${esc(A.line[i].san)}</a> `; if (!w) n++; w = !w; }
   $('aMoves').innerHTML = h || '<span class="note">No moves yet — drag a piece to start.</span>';

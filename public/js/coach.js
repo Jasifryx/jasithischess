@@ -119,5 +119,16 @@ const THEME_INFO = {
   missedFork: { label: 'Missing your own forks', tip: 'Look for squares where one piece hits two targets.', angle: 'fork' },
   positional: { label: 'Slow or aimless moves', tip: 'When nothing is attacked, improve your worst piece.', angle: 'quietMove' }
 };
+/* Did this move leave material en prise on purpose? (piece of value >= 3 that can now be won) */
+function isSacrifice(fen, uci) {
+  const pl = verbose(fen, uci); if (!pl) return false;
+  const m = pl.m, A = pl.fen, me = m.color, opp = me === 'w' ? 'b' : 'w';
+  if (m.piece === 'k' || m.piece === 'p') return false;
+  const atk = attackers(A, m.to, opp); if (!atk.length) return false;
+  const def = defenders(A, m.to), minAtk = Math.min(...atk.map(sq => V[(pieceAt(A, sq) || {}).t] || 100));
+  const gave = V[m.piece] - (m.captured ? V[m.captured] : 0);
+  return gave >= 2 && (!def.length || minAtk < V[m.piece]);
+}
+C.isSacrifice = isSacrifice;
 C.explain = explain; C.THEME_INFO = THEME_INFO; C.phaseOf = phaseOf;
 })();

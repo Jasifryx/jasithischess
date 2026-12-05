@@ -47,7 +47,7 @@ nav button.on{background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(
   <div class="brand"><img src="icon.svg" alt="" width="28" height="28" style="border-radius:7px"><span>Jasithis Chess</span></div>
   <nav id="nav" aria-label="Sections">
     <button data-m="home">Home</button><button data-m="games">My games</button><button data-m="puzzles">Puzzles</button>
-    <button data-m="play">Play</button><button data-m="openings">Openings</button><button data-m="endgames">Endgames</button>
+    <button data-m="coach">Play a coach</button><button data-m="play">Play</button><button data-m="openings">Openings</button><button data-m="tactics">Tactics</button><button data-m="endgames">Endgames</button>
     <button data-m="notation">Notation</button><button data-m="analyze">Analysis</button>
   </nav>
   <div id="engstat">Loading Stockfish 19…</div>
@@ -162,6 +162,13 @@ details summary{cursor:pointer;font-weight:600}
 .center{text-align:center}
 .lesson{font-size:15px;line-height:1.55;background:var(--soft);border-radius:10px;padding:10px 12px}
 .hidden{display:none!important}
+.badge{position:absolute;top:-2%;right:-2%;width:38%;height:38%;max-width:28px;max-height:28px;border-radius:50%;z-index:4;display:grid;place-items:center;font-size:clamp(9px,1.6vw,13px);font-weight:800;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);pointer-events:none;letter-spacing:-.5px}
+.b-brilliant{background:#1baca6}.b-great{background:#5c8bb0}.b-best{background:#81b64c}.b-excellent{background:#81b64c}.b-good{background:#77915f}.b-book{background:#a88865}.b-inacc{background:#f7c631}.b-mist{background:#e58f2a}.b-miss{background:#ee6b55}.b-blun{background:#ca3431}
+.lbl{display:inline-flex;align-items:center;gap:8px;font-weight:750;font-size:20px}.lbl .badge{position:static;width:26px;height:26px;max-width:none;max-height:none;font-size:12px}
+.mat{display:inline-flex;align-items:center;gap:0;margin-left:6px;vertical-align:middle}.mat .pc{width:16px;height:16px;display:inline-block;margin-right:-5px}.mat b{margin-left:8px;font-size:12px;color:var(--mute)}
+.moves a .sym{font-weight:800;margin-left:2px;font-size:12px}
+.ideas{margin:0;padding-left:18px;display:grid;gap:6px;font-size:15px}
+.cnts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}.cnts span{display:flex;align-items:center;gap:6px;font-size:14px}.cnts .badge{position:static;width:20px;height:20px;max-width:none;font-size:10px}
 .why{margin-top:6px;padding:8px 10px;border-radius:9px;background:var(--soft);font-size:15px;border-left:3px solid var(--acc2)}
 .wk{display:grid;gap:4px;margin-bottom:10px}.wkh{display:flex;justify-content:space-between;align-items:center;gap:8px}.wkh button{min-height:34px}
 .wk .bar i{background:var(--bad)}
@@ -296,6 +303,7 @@ details summary{cursor:pointer;font-weight:600}
   </div>
   <div id="oCourse" class="hidden" style="display:grid;gap:14px">
     <div class="card"><div class="row" style="justify-content:space-between"><button id="oBack">← All openings</button><span class="pill" id="oSide"></span></div><h3 id="oName" style="margin-top:10px"></h3><p class="note" id="oBlurb" style="margin:0"></p></div>
+    <div class="card"><h2><span>Key ideas</span></h2><ul class="ideas" id="oIdeas"></ul></div>
     <div class="list" id="oLines"></div>
   </div>
   <div id="oTrain" class="hidden" style="display:grid;gap:14px">
@@ -353,6 +361,46 @@ details summary{cursor:pointer;font-weight:600}
         <dt>a–h, 1–8</dt><dd>Files are letters left to right from White's side, ranks are numbers from White's side. a1 is always a dark square in White's bottom-left.</dd>
       </dl>
     </details>
+  </div>
+</div>
+
+<!-- ============ COACH ============ -->
+<div class="panel" id="p-coach">
+  <div class="card" id="kSetup">
+    <h3>Play with a coach</h3>
+    <p class="note" style="margin:0 0 8px">Play Stockfish while a coach rates every move you make — book, best, great, brilliant… or mistake — and explains why.</p>
+    <div class="row"><span class="note">Opponent</span><input type="range" id="kLvl" min="1" max="10" value="3" aria-label="Opponent level"><b id="kLvlTxt"></b></div>
+    <div class="row" style="margin-top:8px"><label>Colour <select id="kCol"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label><label><input type="checkbox" id="kPause" checked> Pause after mistakes so I can retry</label></div>
+    <div class="row" style="margin-top:10px"><button class="pri" id="kGo">Start game</button></div>
+  </div>
+  <div class="card hidden" id="kGame">
+    <div id="kLabel" class="lbl">Your move</div>
+    <div class="coach" id="kCoach" style="margin-top:6px"></div>
+    <div class="row" style="margin-top:10px"><button id="kRetry" class="hidden">↺ Try again</button><button class="pri hidden" id="kCont">Keep going ▶</button><button id="kHint">Hint</button><button id="kResign" class="warnb">Resign</button><button id="kNew">New game</button><button class="pri hidden" id="kReview">Review this game</button></div>
+  </div>
+  <div class="card hidden" id="kSum"><h2><span>Your moves this game</span><span id="kAcc"></span></h2><div class="cnts" id="kCnts"></div></div>
+  <div class="card"><h2><span>Moves</span></h2><div class="moves" id="kMoves"></div></div>
+</div>
+
+<!-- ============ TACTICS ============ -->
+<div class="panel" id="p-tactics">
+  <div id="tHome" style="display:grid;gap:14px">
+    <div class="card"><h3>Middlegame tactics</h3><p class="note" style="margin:0">Learn each pattern, see it work, then solve 5 real puzzles with that theme to complete the lesson.</p></div>
+    <div class="list" id="tList"></div>
+  </div>
+  <div id="tLesson" class="hidden" style="display:grid;gap:14px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><button id="tBack">← All tactics</button><span class="pill" id="tProg"></span></div>
+      <h3 id="tName" style="margin-top:10px"></h3>
+      <p class="coach" id="tWhat" style="margin:4px 0 8px"></p>
+      <h2><span>How to spot it</span></h2><ul class="ideas" id="tSpot"></ul>
+    </div>
+    <div class="card" id="tExCard">
+      <h2><span>Example</span></h2>
+      <div class="coach" id="tExTxt"></div>
+      <div class="row" style="margin-top:10px"><button id="tTry">Try it yourself</button><button id="tShow">Show me</button></div>
+    </div>
+    <div class="card"><div class="row"><button class="pri" id="tPractice">Practise: 5 puzzles</button><span class="note">Real puzzles from Lichess with this theme.</span></div></div>
   </div>
 </div>
 

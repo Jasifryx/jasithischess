@@ -92,6 +92,112 @@ PUZZLES: [
  {id:'s15',fen:'k7/8/1K6/8/8/8/8/6Q1 w - - 0 1',moves:'g1g8',themes:['mateIn1','endgame'],rating:500}
 ],
 
+
+/* Opening ideas: the plans behind the moves */
+IDEAS: {
+ london: [
+  'Same setup every game: d4, Bf4, e3, Nf3, c3, Nbd2, Bd3, castle. You don’t need to memorise much — learn the plans.',
+  'The pawn pyramid d4–c3–e3 makes your centre almost impossible to break. Your pieces sit behind it safely.',
+  'Plan A (kingside attack): Ne5, then f4 or Qf3/Qh5 and Rf3–h3. Your Bd3 and Bf4 both aim at Black’s king.',
+  'Plan B (central break): e3–e4 once your pieces are out, opening the position for your bishops.',
+  'Keep your dark-squared bishop: if Black plays …Bd6, answer Bg3 (not Bxd6) so the bishop survives.',
+  'Watch b2: when your bishop leaves c1, …Qb6 hits b2. Qb3 or Qc2/Qc1 are the usual answers.'
+ ],
+ caro: [
+  'Black’s idea: a rock-solid centre with …c6 and …d5, then the light-squared bishop comes out to f5 or g4 BEFORE …e6.',
+  'Your pawn structure (c6/d5/e6) means very few weaknesses — the Caro-Kann is famous for good endgames.',
+  'Main pawn break: …c5 against White’s d4 (especially in the Advance), and sometimes …e5 in quieter lines.',
+  'Typical setup after the opening: …Nd7, …Ngf6, …e6, …Be7 or …Bd6, castle short, …Qc7.',
+  'Against the Advance (3.e5): hit the chain with …c5 and pressure d4 with …Nc6, …Qb6 and …Ne7–f5.'
+ ],
+ slav: [
+  'The Slav is the Caro-Kann against 1.d4: protect d5 with …c6 and keep the c8-bishop free to come to f5.',
+  'If White plays c4, you can take on c4 (…dxc4) and make White spend time getting the pawn back.',
+  'Typical setup: …Nf6, …Bf5, …e6, …Nbd7, …Be7 or …Bd6, castle — very similar to your Caro-Kann positions.',
+  'Main breaks: …c5 or …e5 once you’re fully developed. Don’t rush them.',
+  'Against the London, mirror White: your bishop comes out to f5 too, then …e6 and …Nbd7.'
+ ],
+ italian: [
+  'White aims the bishop at f7, the weakest point in Black’s camp (only the king defends it).',
+  'Slow plan: c3 and d3, then d4 later, often with Re1 and Nbd2–f1–g3 manoeuvres.',
+  'Both sides usually castle short; the fight is about the d4/d5 breaks and kingside pressure.'
+ ],
+ ruy: [
+  'The bishop on b5 pressures the c6-knight, the main defender of e5 — an indirect attack on Black’s centre.',
+  '…a6 and …b5 kick the bishop to b3, where it still aims at f7.',
+  'White’s plan: c3 and d4 to build a big centre; Black holds e5 and plays on the queenside.'
+ ],
+ qgd: [
+  'White offers the c-pawn to pull Black’s d-pawn off the centre; Black declines with …e6 and holds d5.',
+  'Black’s problem piece is the c8-bishop (blocked by e6). Plans like …b6 and …Bb7 solve that.',
+  'White often pins the f6-knight with Bg5 and plays for pressure on the c-file (minority attack: b4–b5).'
+ ],
+ sicilian: [
+  'Black fights for d4 from the side with …c5, creating an unbalanced game where both sides can win.',
+  'White gets faster development and attacking chances; Black gets the half-open c-file and a central pawn majority.',
+  '…a6 (Najdorf) controls b5 and prepares …e5 or …e6 and …b5 queenside expansion.'
+ ],
+ traps: [
+  'Most early traps punish one of three things: a weak f7/f2 square, an undefended piece, or the queen coming out too early.',
+  'Before every move in the opening ask: what is my opponent threatening? Checks and captures first.',
+  'Develop knights before bishops, castle early, and don’t move the same piece twice without a reason.'
+ ]
+},
+PLANS: {
+ 'l-classic': 'Castle, then choose: Ne5 + f4 for a kingside attack, or Qe2 and e4 to open the centre. If Black trades on d4, recapture with the e-pawn.',
+ 'l-qb6': 'Your queen covers b2. Finish development with Nd2, Ngf3, Be2 or Bd3, then castle. Watch for …Nh5 hitting your f4-bishop — h3 gives it a home on h2.',
+ 'l-kid': 'Black wants …e5. Answer with c4 and Nc3 to fight for e4, and keep the bishop on f4/h2 so …e5 never comes for free.',
+ 'l-bf5': 'Keep pressure on b7 with Qb3. If Black defends with …Qc8 or …Qb6, develop and castle — you have the easier position.',
+ 'c-adv': 'Keep hitting d4 with …Nc6, …Qb6 and …Nf5. White will push on the kingside with g4 sometimes — be ready with …h5 or …Bg6.',
+ 'c-class': 'Castle (usually queenside after …Qc7 and …O-O-O, or kingside), play …Ngf6 and …Be7, and break with …c5 later. Solid and safe.',
+ 'c-exch': 'Finish with …e6, …Bd6 and …O-O. Minority attack with …b5–b4 is a typical plan against White’s c3 pawn.',
+ 'c-panov': 'White has an isolated d-pawn. Blockade it on d5 with a knight, trade pieces, and the pawn becomes a weakness in the endgame.',
+ 's-main': 'Black castles and plays …Nbd7, …Qe7 and …e5 to free the position. Your bishop on f5 is already the good piece.',
+ 's-exch': 'Symmetrical structure: develop, castle, and fight for the open c-file with …Rc8. Copying is fine as long as you watch for tactics.',
+ 's-london': 'Finish with …Be7 or …Bd6 and castle. Later …c5 or …Ne4 give you active play.',
+ 'i-giuoco': 'Both sides manoeuvre: White with Nbd2–f1–g3 and h3, Black with …Ba7 and …Ne7–g6. The d4 break decides the game.',
+ 'r-closed': 'White plays h3 and d4; Black answers …Na5 and …c5 or …Bb7. A long, strategic fight.',
+ 'q-ortho': 'Black develops with …Bb7 and …Nbd7, then breaks with …c5. White aims for a minority attack or central e4.',
+ 'n-main': 'Choose your setup: …e5 (gain space) or …e6 (solid), then …b5 and …Bb7. Keep your king safe — White will often attack it.',
+ 't-scholar': 'White’s queen is out too early. Keep developing with …Bg7, …O-O and …d6 — you’ll gain time chasing the queen.',
+ 't-fried': 'White is attacking but down a piece. As Black, remember 5…Na5! instead of 5…Nxd5 avoids all of this.',
+ 't-fools': 'Never weaken the e1–h4 diagonal (f3 + g4) in the opening. As Black, if White plays like this, look for …Qh4#.'
+},
+
+/* Middlegame tactics course */
+TACTICS: [
+ { id: 'fork', name: 'Forks', angle: 'fork', what: 'One piece attacks two (or more) enemy pieces at once. The opponent can only save one. Knights are the best forkers because they jump and their attack is hard to see.',
+   spot: ['Look for squares where your knight would hit the king and another piece.', 'Pieces on the same colour square as a knight’s jump are fork targets.', 'A fork with check is the strongest: the king must move first.'],
+   ex: { fen: 'q3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', moves: 'b5c7 e8d7 c7a8', say: ['Nc7+ forks the king and queen.', 'The king has to move…', '…and the queen falls.'] } },
+ { id: 'pin', name: 'Pins', angle: 'pin', what: 'A piece can’t move because a more valuable piece (often the king) is behind it on the same line. Pinned pieces are frozen — attack them again to win them.',
+   spot: ['Look for enemy pieces lined up with their king or queen on a file, rank or diagonal.', 'Once something is pinned, pile up on it: attack it with pawns or more pieces.', 'A piece pinned to the king can’t legally move at all.'],
+   ex: { fen: '4k3/3q4/8/8/P7/8/8/5BK1 w - - 0 1', moves: 'f1b5 d7b5 a4b5', say: ['Bb5 pins the queen to the king — and the bishop is protected.', 'The queen has to take…', '…and you win the queen for a bishop.'] } },
+ { id: 'skewer', name: 'Skewers', angle: 'skewer', what: 'The reverse of a pin: you attack a valuable piece, it moves out of the way, and you take the piece behind it.',
+   spot: ['Look for the king or queen in front of another piece on an open line.', 'Bishops, rooks and queens make skewers.', 'Checks are the best skewers — the king must step aside.'],
+   ex: { fen: '2q5/8/4k3/8/8/8/8/4KB2 w - - 0 1', moves: 'f1h3 e6d6 h3c8', say: ['Bh3+ checks the king along the diagonal…', '…the king steps off the line…', '…and the queen behind it falls.'] } },
+ { id: 'disc', name: 'Discovered attacks', angle: 'discoveredAttack', what: 'Move one piece out of the way to uncover an attack by the piece behind it. The moving piece can make its own threat at the same time — two threats in one move.',
+   spot: ['Find your rooks, bishops and queen hiding behind your own pieces.', 'Ask: if this piece moved, what would the one behind it attack?', 'Discovered check is the most powerful version.'],
+   ex: { fen: '4k3/8/8/8/8/2q5/4N3/4R1K1 w - - 0 1', moves: 'e2c3', say: ['Nxc3+ takes the queen and uncovers a check from the rook — Black can’t take back.'] } },
+ { id: 'backrank', name: 'Back-rank mates', angle: 'backRankMate', what: 'A king trapped behind its own pawns on the back rank gets mated by a rook or queen. Very common at every level.',
+   spot: ['Is the enemy king on the back rank with all three pawns in front of it?', 'Is the back rank only defended by one piece? Deflect or trade it.', 'Give your own king a square (h3/h6) once the position opens.'],
+   ex: { fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', moves: 'd1d8', say: ['Rd8# — the king is boxed in by its own pawns.'] } },
+ { id: 'smother', name: 'Decoy & smothered mate', angle: 'smotheredMate', what: 'Lure (decoy) a piece onto a square where it blocks its own king, then a knight mates a king smothered by its own pieces.',
+   spot: ['Kings in the corner surrounded by their own pieces are smothered-mate targets.', 'A queen sacrifice on g8 (or g1) can force a rook to block the king in.', 'Knights on f7/h6 (or f2/h3) are key.'],
+   ex: { fen: 'r6k/6pp/7N/8/8/1Q6/8/6K1 w - - 0 1', moves: 'b3g8 a8g8 h6f7', say: ['Qg8+! The king can’t take (the knight guards g8)…', '…so the rook must, blocking its own king…', '…Nf7# — smothered mate.'] } },
+ { id: 'defender', name: 'Removing the defender', angle: 'capturingDefender', what: 'If a piece or square is only held by one defender, capture or chase away that defender — then take what it was guarding.',
+   spot: ['For each enemy piece, ask: who defends it? If only one piece, that defender is a target.', 'Trading a bishop for the knight that guards h7 is a classic attacking idea.', 'Count attackers and defenders before you capture.'] },
+ { id: 'deflect', name: 'Deflection', angle: 'deflection', what: 'Force an enemy piece away from an important job (guarding a square or a piece), usually with a capture or check it must answer.',
+   spot: ['Find enemy pieces doing an important job — guarding the back rank, a piece, or a mating square.', 'Can you attack them with check or offer a piece they must take?', 'Overloaded pieces (doing two jobs) are the easiest to deflect.'] },
+ { id: 'attract', name: 'Attraction', angle: 'attraction', what: 'Sacrifice a piece to pull the enemy king (or another piece) onto a bad square, where you then fork it, check it or mate it.',
+   spot: ['Look for checks that pull the king forward into the open.', 'A king pulled onto a knight-fork square is a common pattern.', 'Ask what happens after the king takes — is there a follow-up check?'] },
+ { id: 'trapped', name: 'Trapped pieces', angle: 'trappedPiece', what: 'A piece with no safe squares can be won by simply attacking it. Bishops and knights on the edge are easy to trap.',
+   spot: ['Count the escape squares of enemy pieces that went deep into your half.', 'Pawns are great at trapping: a pawn attack on a trapped piece wins it.', 'Don’t grab pawns with your queen or bishop where they can be shut in.'] },
+ { id: 'zwisch', name: 'In-between moves', angle: 'intermezzo', what: 'Before making the "obvious" recapture, play a stronger in-between move first (a check or a bigger threat), then recapture.',
+   spot: ['Before recapturing, check every check and every threat you have.', 'If your opponent must answer your threat, the recapture will still be there.', 'Also watch for your opponent’s in-between moves when you trade.'] },
+ { id: 'double', name: 'Double check', angle: 'doubleCheck', what: 'Two pieces give check at once (usually a discovered check where the moving piece also checks). The king MUST move — no blocks, no captures.',
+   spot: ['Look for a piece that can move with check while uncovering another check.', 'Double check is often followed by mate, even against a well-defended king.', 'It works even if the moving piece is "hanging".'] }
+],
+
 /* Special positions for the notation drills */
 NOTATION_SPECIAL: [
  'r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 0 1',
