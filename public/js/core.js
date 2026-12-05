@@ -1,0 +1,343 @@
+/* Core: storage, rules (incl. Chess960), board widget, Stockfish 19 wrapper, PGN tools. */
+(function () {
+'use strict';
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const FILES = 'abcdefgh';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('ct_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('ct_' + k, JSON.stringify(v)); } catch (e) {} }
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+const dayNum = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+
+/* ---------------- rules ---------------- */
+const R = { v960: false };
+const isW = ch => ch === ch.toUpperCase();
+const noC = f => { const p = f.trim().split(/\s+/); p[2] = '-'; return p.join(' '); };
+const cj = f => new Chess(noC(f));
+function bmap(fen) { const m = {}, rows = fen.split(' ')[0].split('/'); for (let i = 0; i < 8; i++) { let f = 0; for (const ch of rows[i] || '') { if (/\d/.test(ch)) f += +ch; else { m[FILES[f] + (8 - i)] = ch; f++; } } } return m; }
+function placement(m) { const rows = []; for (let r = 8; r >= 1; r--) { let s = '', e = 0; for (const f of FILES) { const p = m[f + r]; if (!p) { e++; continue; } if (e) { s += e; e = 0; } s += p; } if (e) s += e; rows.push(s); } return rows.join('/'); }
+function kingFile(m, side) { const r = side === 'w' ? 1 : 8, K = side === 'w' ? 'K' : 'k'; for (const f of FILES) if (m[f + r] === K) return f; return null; }
+function normCastle(fen) {
+  const p = fen.trim().split(/\s+/), m = bmap(fen); let out = '';
+  for (const ch of p[2] || '-') {
+    if (ch === '-') continue; const w = isW(ch), side = w ? 'w' : 'b', r = w ? 1 : 8, Rk = w ? 'R' : 'r', kf = kingFile(m, side); if (!kf) continue;
+    const ki = FILES.indexOf(kf), lc = ch.toLowerCase(); let file = null;
+    if (lc === 'k') { for (let i = 7; i > ki; i--) if (m[FILES[i] + r] === Rk) { file = FILES[i]; break; } }
+    else if (lc === 'q') { for (let i = 0; i < ki; i++) if (m[FILES[i] + r] === Rk) { file = FILES[i]; break; } }
+    else if (FILES.includes(lc) && m[lc + r] === Rk) file = lc;
+    if (file) { const L = w ? file.toUpperCase() : file; if (!out.includes(L)) out += L; }
+  }
+  p[2] = out || '-'; return p.join(' ');
+}
+function attacked(m, side) { const g = new Chess(); if (!g.load(placement(m) + ' ' + side + ' - - 0 1')) return true; return g.in_check(); }
+function castleMoves(fen) {
+  const p = fen.split(' '), side = p[1], m = bmap(fen), r = side === 'w' ? 1 : 8, Rk = side === 'w' ? 'R' : 'r', K = side === 'w' ? 'K' : 'k';
+  const kf = kingFile(m, side); if (!kf || p[2] === '-' || cj(fen).in_check()) return [];
+  const ki = FILES.indexOf(kf), out = [];
+  for (const L of p[2]) {
+    if (isW(L) !== (side === 'w')) continue; const rf = L.toLowerCase(); if (!FILES.includes(rf) || m[rf + r] !== Rk) continue;
+    const ri = FILES.indexOf(rf), ks = ri > ki, kd = ks ? 6 : 2, rd = ks ? 5 : 3;
+    const lo = Math.min(ki, ri, kd, rd), hi = Math.max(ki, ri, kd, rd); let ok = true;
+    for (let i = lo; i <= hi; i++) { if (i !== ki && i !== ri && m[FILES[i] + r]) { ok = false; break; } }
+    if (!ok) continue;
+    if (kd !== ki) { const st = kd > ki ? 1 : -1; for (let i = ki + st; i !== kd; i += st) { const t = { ...m }; delete t[kf + r]; if (i === ri) delete t[rf + r]; t[FILES[i] + r] = K; if (attacked(t, side)) { ok = false; break; } } }
+    if (!ok) continue;
+    const t = { ...m }; delete t[kf + r]; delete t[rf + r]; t[FILES[kd] + r] = K; t[FILES[rd] + r] = Rk;
+    if (attacked(t, side)) continue;
+    out.push({ from: kf + r, to: rf + r, kdest: FILES[kd] + r, castle: ks ? 'k' : 'q', after: t, piece: 'k', color: side, san: ks ? 'O-O' : 'O-O-O' });
+  }
+  return out;
+}
+function legal(fen) { return R.v960 ? cj(fen).moves({ verbose: true }).concat(castleMoves(fen)) : new Chess(fen).moves({ verbose: true }); }
+function findMove(fen, from, to, promo) {
+  const ms = legal(fen).filter(m => m.from === from);
+  const n = ms.find(x => !x.castle && x.to === to && (!x.promotion || x.promotion === (promo || 'q'))); if (n) return n;
+  return ms.find(x => x.castle && (x.to === to || x.kdest === to)) || null;
+}
+function targetsFor(fen, sq) { const ms = legal(fen).filter(m => m.from === sq); const nm = new Set(ms.filter(m => !m.castle).map(m => m.to)); const t = new Set(nm); for (const m of ms) if (m.castle) { t.add(m.to); if (!nm.has(m.kdest) && m.kdest !== sq) t.add(m.kdest); } return [...t]; }
+function applyMove(fen, mv) {
+  if (!R.v960) { const g = new Chess(fen); const m = g.move({ from: mv.from, to: mv.to, promotion: mv.promotion }); return m ? { fen: g.fen(), san: m.san, from: m.from, to: m.to, uci: m.from + m.to + (m.promotion || ''), captured: m.captured, piece: m.piece } : null; }
+  const p = fen.split(' '), side = p[1]; let rights = p[2] === '-' ? '' : p[2];
+  if (mv.castle) {
+    rights = [...rights].filter(L => isW(L) !== (side === 'w')).join('');
+    const nf = [placement(mv.after), side === 'w' ? 'b' : 'w', rights || '-', '-', (+p[4] || 0) + 1, side === 'b' ? (+p[5] || 1) + 1 : (+p[5] || 1)].join(' ');
+    const g = cj(nf); return { fen: nf, san: mv.san + (g.in_checkmate() ? '#' : g.in_check() ? '+' : ''), from: mv.from, to: mv.kdest, uci: mv.from + mv.to, piece: 'k' };
+  }
+  const g = cj(fen); const m = g.move({ from: mv.from, to: mv.to, promotion: mv.promotion }); if (!m) return null;
+  const r = side === 'w' ? 1 : 8, or = side === 'w' ? 8 : 1;
+  rights = [...rights].filter(L => { const mine = isW(L) === (side === 'w'), f = L.toLowerCase(); if (mine && (m.piece === 'k' || m.from === f + r)) return false; if (!mine && m.to === f + or) return false; return true; }).join('');
+  const q = g.fen().split(' '); q[2] = rights || '-'; return { fen: q.join(' '), san: m.san, from: m.from, to: m.to, uci: m.from + m.to + (m.promotion || ''), captured: m.captured, piece: m.piece };
+}
+function uciMove(fen, u) { if (!u) return null; return findMove(fen, u.slice(0, 2), u.slice(2, 4), u[4]); }
+function playUci(fen, u) { const mv = uciMove(fen, u); return mv ? applyMove(fen, mv) : null; }
+function sanToMove(fen, san) { const clean = s => s.replace(/[+#!?]/g, '').replace(/0/g, 'O').replace('=', ''); const w = clean(san); return legal(fen).find(m => clean(m.san) === w) || null; }
+function stateOf(fen) { const g = cj(fen); if (!legal(fen).length) return g.in_check() ? 'mate' : 'stale'; if (g.insufficient_material() || (+fen.split(' ')[4] || 0) >= 100) return 'draw'; return null; }
+function inCheck(fen) { return cj(fen).in_check(); }
+function rightsFlags(fen) {
+  const p = fen.split(' '), m = bmap(fen), o = { K: false, Q: false, k: false, q: false };
+  for (const ch of p[2] || '-') { if (ch === '-') continue; const w = isW(ch), lc = ch.toLowerCase();
+    if (lc === 'k' || lc === 'q') { o[w ? lc.toUpperCase() : lc] = true; continue; }
+    const kf = kingFile(m, w ? 'w' : 'b'); if (!kf) continue; const ks = FILES.indexOf(lc) > FILES.indexOf(kf); o[w ? (ks ? 'K' : 'Q') : (ks ? 'k' : 'q')] = true; }
+  return o;
+}
+function rand960() {
+  const a = Array(8).fill(null), Rn = n => Math.floor(Math.random() * n); a[Rn(4) * 2] = 'b'; a[Rn(4) * 2 + 1] = 'b';
+  const free = () => a.map((x, i) => x ? -1 : i).filter(i => i >= 0); let f = free(); a[f[Rn(f.length)]] = 'q';
+  for (let k = 0; k < 2; k++) { f = free(); a[f[Rn(f.length)]] = 'n'; } f = free(); a[f[0]] = 'r'; a[f[1]] = 'k'; a[f[2]] = 'r';
+  const s = a.join(''); return s + '/pppppppp/8/8/8/8/PPPPPPPP/' + s.toUpperCase() + ' w ' + FILES[f[2]].toUpperCase() + FILES[f[0]].toUpperCase() + FILES[f[2]] + FILES[f[0]] + ' - 0 1';
+}
+function needs960(fen) {
+  const p = fen.trim().split(/\s+/); const c = p[2] || '-'; if (/[A-Ha-h]/.test(c)) return true; const m = bmap(fen);
+  if (/[KQ]/.test(c) && m.e1 !== 'K') return true; if (/[kq]/.test(c) && m.e8 !== 'k') return true;
+  if (c.includes('K') && m.h1 !== 'R') return true; if (c.includes('Q') && m.a1 !== 'R') return true;
+  if (c.includes('k') && m.h8 !== 'r') return true; if (c.includes('q') && m.a8 !== 'r') return true; return false;
+}
+/* a position the engine can search: valid, one king each, side not to move not in check */
+function engineSafe(fen) {
+  const g = new Chess(); if (!g.load(noC(fen))) return false;
+  const pl = fen.split(' ')[0]; if ((pl.match(/K/g) || []).length !== 1 || (pl.match(/k/g) || []).length !== 1) return false;
+  const p = noC(fen).split(' '); p[1] = p[1] === 'w' ? 'b' : 'w'; p[3] = '-'; const h = new Chess(); if (!h.load(p.join(' '))) return false;
+  return !h.in_check();
+}
+function validFen(fen) { const g = new Chess(); return g.load(noC(fen)) && engineSafe(fen); }
+function posKey(fen) { return fen.split(' ').slice(0, 4).join(' '); }
+
+/* ---------------- PGN ---------------- */
+function splitPgns(txt) { const parts = txt.split(/(?=\[Event\s)/).map(s => s.trim()).filter(s => /\S/.test(s)); return parts.length ? parts : [txt]; }
+function parsePgn(txt) {
+  const hdr = {}; txt.replace(/\[(\w+)\s+"([^"]*)"\]/g, (_, k, v) => { hdr[k] = v; return ''; });
+  let body = txt.replace(/\[[^\]]*\]/g, ' ').replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ');
+  let prev; do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
+  body = body.replace(/\$\d+/g, ' ').replace(/\d+\.(\.\.)?/g, ' ').replace(/1-0|0-1|1\/2-1\/2|\*/g, ' ');
+  const toks = body.split(/\s+/).filter(Boolean);
+  let fen = hdr.FEN ? hdr.FEN.trim() : START;
+  const g0 = new Chess(); if (!g0.load(noC(fen))) return { error: 'The PGN’s starting position isn’t valid.' };
+  const is960 = /960|fischer|chess960/i.test(hdr.Variant || '') || needs960(fen);
+  const old = R.v960; R.v960 = is960;
+  fen = is960 ? normCastle(fen) : new Chess(fen).fen();
+  const moves = []; let err = null, f = fen;
+  for (const tk of toks) { const mv = sanToMove(f, tk); if (!mv) { err = `Stopped at “${tk}” — couldn’t read that move.`; break; } const r = applyMove(f, mv); f = r.fen; moves.push(r); }
+  R.v960 = old;
+  return { headers: hdr, start: fen, v960: is960, moves, error: err };
+}
+function toPgn(start, moves, hdr) {
+  const h = Object.assign({ Event: 'Training', Site: 'Jasithis Chess', Date: new Date().toISOString().slice(0, 10).replace(/-/g, '.'), White: '?', Black: '?', Result: '*' }, hdr || {});
+  if (start !== START) { h.SetUp = '1'; h.FEN = start; }
+  const fp = start.split(' '); let n = +fp[5] || 1, w = fp[1] === 'w', s = '';
+  moves.forEach((m, i) => { if (w) s += n + '. '; else if (i === 0) s += n + '... '; s += m.san + ' '; if (!w) n++; w = !w; });
+  return Object.entries(h).map(([k, v]) => `[${k} "${String(v).replace(/"/g, "'")}"]`).join('\n') + '\n\n' + s + h.Result;
+}
+
+/* ---------------- scores ---------------- */
+function winPct(sc) { if (!sc) return 50; if (sc.mate != null) return sc.mate > 0 ? 100 : sc.mate < 0 ? 0 : 50; return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * sc.cp)) - 1); }
+function fmtScore(sc) { if (!sc) return ''; if (sc.mate != null) return (sc.mate > 0 ? '+' : '−') + 'M' + Math.abs(sc.mate); const v = sc.cp / 100; return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2); }
+function scoreVal(sc) { return sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate * 10 : -100000 - sc.mate * 10) : sc.cp; }
+function whitePov(sc, fen) { if (!sc) return null; const s = fen.split(' ')[1] === 'b' ? -1 : 1; return sc.mate != null ? { mate: sc.mate * s } : { cp: sc.cp * s }; }
+
+/* ---------------- sounds ---------------- */
+let actx = null;
+function sound(kind) {
+  if (!store.get('sound', true)) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    const f = { move: 520, cap: 330, good: 880, bad: 180, end: 440 }[kind] || 500;
+    o.type = kind === 'bad' ? 'sawtooth' : 'triangle'; o.frequency.setValueAtTime(f, t);
+    if (kind === 'good') o.frequency.setValueAtTime(f * 1.5, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === 'good' ? 0.25 : 0.12));
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.3);
+  } catch (e) {}
+}
+
+/* ---------------- board widget ---------------- */
+class Board {
+  constructor(el, ghost) {
+    this.el = el; this.ghost = ghost; this.fen = START; this.orient = 'w'; this.movable = null; this.last = null;
+    this.sel = null; this.targets = []; this.marks = {}; this.arrowList = []; this.coords = true; this.onMove = null; this.onSquare = null;
+    this.editing = null; this.drag = null;
+    el.addEventListener('pointerdown', e => this.down(e));
+    el.addEventListener('pointermove', e => this.moveP(e));
+    el.addEventListener('pointerup', e => this.up(e)); el.addEventListener('pointercancel', e => this.up(e));
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    this.render();
+  }
+  set(o) { Object.assign(this, o); if ('fen' in o || 'movable' in o) { this.sel = null; this.targets = []; } this.render(); }
+  sqAt(r, c) { const fl = this.orient === 'b'; return FILES[fl ? 7 - c : c] + (fl ? r + 1 : 8 - r); }
+  render() {
+    let h = ''; const ed = this.editing; const bm = ed ? null : bmap(this.fen); let chk = null;
+    if (!ed && bm) { try { if (inCheck(this.fen)) { const K = this.fen.split(' ')[1] === 'w' ? 'K' : 'k'; for (const s in bm) if (bm[s] === K) chk = s; } } catch (e) {} }
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+      const sq = this.sqAt(r, c), f = FILES.indexOf(sq[0]), rk = +sq[1];
+      let cls = 'sq' + ((f + rk) % 2 === 1 ? ' d' : '');
+      if (!ed && this.last && (sq === this.last[0] || sq === this.last[1])) cls += ' last';
+      if (sq === this.sel) cls += ' sel'; if (sq === chk) cls += ' chk';
+      if (this.marks[sq]) cls += ' ' + this.marks[sq];
+      let p = null;
+      if (ed) { const e = ed[sq]; if (e) p = { color: e[0], type: e[1] }; } else { const ch = bm[sq]; if (ch) p = { color: isW(ch) ? 'w' : 'b', type: ch.toLowerCase() }; }
+      if (this.targets.includes(sq)) cls += ' tg' + (p ? ' cap' : '');
+      let inner = p ? `<i class="pc ${p.color}${p.type}"></i>` : '';
+      if (this.coords) { if (r === 7) inner += `<span class="co f">${sq[0]}</span>`; if (c === 0) inner += `<span class="co r">${sq[1]}</span>`; }
+      h += `<div class="${cls}" data-sq="${sq}">${inner}</div>`;
+    }
+    h += '<svg class="arrows" viewBox="0 0 800 800"></svg>';
+    this.el.innerHTML = h; this.el.classList.toggle('editing', !!ed);
+    this.drawArrows();
+  }
+  center(sq) { const f = FILES.indexOf(sq[0]), rk = +sq[1]; const fl = this.orient === 'b'; const c = fl ? 7 - f : f, r = fl ? rk - 1 : 8 - rk; return [c * 100 + 50, r * 100 + 50]; }
+  arrows(list) { this.arrowList = list || []; this.drawArrows(); }
+  drawArrows() {
+    const s = this.el.querySelector('.arrows'); if (!s) return;
+    s.innerHTML = this.arrowList.map(a => {
+      const [x1, y1] = this.center(a.from), [x2, y2] = this.center(a.to); const w = a.w || 16, op = a.op || 0.8, col = a.color || '#2f9e55';
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, hl = w * 2.6, ex = x2 - ux * hl, ey = y2 - uy * hl, px = -uy, py = ux;
+      return `<g opacity="${op}" fill="${col}" stroke="${col}"><line x1="${x1 + ux * 18}" y1="${y1 + uy * 18}" x2="${ex}" y2="${ey}" stroke-width="${w}" stroke-linecap="round"/><polygon points="${x2},${y2} ${ex + px * w * 1.6},${ey + py * w * 1.6} ${ex - px * w * 1.6},${ey - py * w * 1.6}" stroke="none"/></g>`;
+    }).join('');
+  }
+  flash(sq, cls, ms) { this.marks[sq] = cls; this.render(); setTimeout(() => { if (this.marks[sq] === cls) { delete this.marks[sq]; this.render(); } }, ms || 700); }
+  turn() { return this.fen.split(' ')[1]; }
+  sqFromEvent(e) { const el = document.elementFromPoint(e.clientX, e.clientY); return el && el.closest ? el.closest('[data-sq]') : null; }
+  down(e) {
+    const el = e.target.closest('[data-sq]'); if (!el) return; const sq = el.dataset.sq;
+    if (this.onSquare) { this.onSquare(sq); return; }
+    if (this.editing) { this.onEdit && this.onEdit(sq); return; }
+    const pre = !this.movable && this.premoveColor && this.turn() !== this.premoveColor;
+    if (!this.movable && !pre) return;
+    if (this.sel && this.targets.includes(sq)) { pre ? this.doPre(this.sel, sq) : this.tryMove(this.sel, sq); return; }
+    const ch = bmap(this.fen)[sq], t = pre ? this.premoveColor : this.turn();
+    if (ch && (isW(ch) ? 'w' : 'b') === t && (pre || this.movable === 'both' || this.movable === t)) {
+      this.sel = sq; this.targets = pre ? this.preTargets(sq) : targetsFor(this.fen, sq); this.render();
+      this.drag = { from: sq, id: e.pointerId, moved: false, x: e.clientX, y: e.clientY, pre };
+      this.ghost.className = 'pc ' + (isW(ch) ? 'w' : 'b') + ch.toLowerCase();
+      const w = this.el.clientWidth / 8; this.ghost.style.width = this.ghost.style.height = w + 'px';
+      this.ghost.style.left = e.clientX + 'px'; this.ghost.style.top = e.clientY + 'px';
+      try { this.el.setPointerCapture(e.pointerId); } catch (_) {}
+    } else { this.sel = null; this.targets = []; if (pre && this.onPremove) { for (const k in this.marks) if (this.marks[k] === 'pre') delete this.marks[k]; this.onPremove(null); } this.render(); }
+  }
+  preTargets(sq) { try { const p = this.fen.split(' '); p[1] = this.premoveColor; p[3] = '-'; const g = new Chess(); if (!g.load(noC(p.join(' ')))) return []; const pc = g.get(sq); const out = new Set(g.moves({ square: sq, verbose: true }).map(m => m.to));
+    // also allow moving onto squares currently held by own pieces' neighbours is not needed; add pawn captures that might become possible
+    if (pc && pc.type === 'p') { const f = FILES.indexOf(sq[0]), r = +sq[1] + (pc.color === 'w' ? 1 : -1); for (const df of [-1, 1]) if (f + df >= 0 && f + df < 8 && r >= 1 && r <= 8) out.add(FILES[f + df] + r); }
+    return [...out]; } catch (e) { return []; } }
+  doPre(from, to) { this.sel = null; this.targets = []; for (const k in this.marks) if (this.marks[k] === 'pre') delete this.marks[k]; this.marks[from] = 'pre'; this.marks[to] = 'pre'; this.render(); if (this.onPremove) this.onPremove({ from, to }); }
+  moveP(e) {
+    const d = this.drag; if (!d || e.pointerId !== d.id) return;
+    if (!d.moved) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return; d.moved = true; this.ghost.style.display = 'block'; const o = this.el.querySelector(`[data-sq="${d.from}"]`); if (o) o.classList.add('drag'); }
+    this.ghost.style.left = e.clientX + 'px'; this.ghost.style.top = e.clientY + 'px';
+  }
+  up(e) {
+    const d = this.drag; if (!d || e.pointerId !== d.id) return; this.drag = null; this.ghost.style.display = 'none';
+    if (!d.moved) return; const el = this.sqFromEvent(e); const to = el && el.dataset.sq;
+    if (to && to !== d.from && this.targets.includes(to)) { d.pre ? this.doPre(d.from, to) : this.tryMove(d.from, to); } else this.render();
+  }
+  tryMove(from, to, promo) {
+    const fen = this.fen; this.sel = null; this.targets = [];
+    const mv = findMove(fen, from, to, promo); if (!mv) { this.render(); return; }
+    if (!promo && mv.promotion) { this.askPromo(mv.color, from, to); return; }
+    if (this.onMove) this.onMove(mv); else this.render();
+  }
+  askPromo(color, from, to) {
+    const box = $('promoBox'); box.innerHTML = ['q', 'r', 'b', 'n'].map(t => `<button data-t="${t}" aria-label="Promote to ${({ q: 'queen', r: 'rook', b: 'bishop', n: 'knight' })[t]}"><i class="pc ${color}${t}"></i></button>`).join('');
+    $('promo').classList.add('on');
+    box.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; $('promo').classList.remove('on'); this.tryMove(from, to, b.dataset.t); };
+    $('promo').onclick = ev => { if (ev.target.id === 'promo') { $('promo').classList.remove('on'); this.render(); } };
+  }
+}
+
+/* ---------------- Stockfish 19 ---------------- */
+const SF_URL = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/stockfish-19-asm.js';
+const ENGINE_INFO = { name: 'Stockfish 19', flavour: '', threads: 1 };
+class Engine {
+  constructor(label) { this.label = label; this.w = null; this.ready = null; this.cur = null; this.next = null; this.opts = {}; this.tries = 0; this.dead = false; }
+  candidates() {
+    const mt = typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated;
+    const list = [];
+    if (mt) list.push({ url: 'engine/stockfish-19-lite.js', flavour: 'Lite NNUE · multi-thread', threads: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) });
+    list.push({ url: 'engine/stockfish-19-lite-single.js', flavour: 'Lite NNUE', threads: 1 });
+    list.push({ url: 'blob', flavour: 'asm.js fallback (slow)', threads: 1 });
+    return list;
+  }
+  boot() {
+    if (this.ready) return this.ready;
+    const cands = this.candidates();
+    this.ready = (async () => {
+      for (let i = this.tries; i < cands.length; i++) {
+        const c = cands[i];
+        try { await this.spawn(c); this.tries = i; Object.assign(ENGINE_INFO, { flavour: c.flavour, threads: c.threads }); document.dispatchEvent(new CustomEvent('engineready')); return true; }
+        catch (e) { try { this.w && this.w.terminate(); } catch (_) {} this.w = null; }
+      }
+      this.dead = true; document.dispatchEvent(new CustomEvent('enginefail')); throw new Error('Stockfish could not start');
+    })();
+    return this.ready;
+  }
+  spawn(c) {
+    return new Promise((res, rej) => {
+      let w;
+      if (c.url === 'blob') w = new Worker(URL.createObjectURL(new Blob([`importScripts('${SF_URL}');`], { type: 'application/javascript' })));
+      else w = new Worker(c.url);
+      this.w = w; this.opts = {};
+      const to = setTimeout(() => rej(new Error('timeout')), 20000);
+      let stage = 0;
+      w.onmessage = e => {
+        const s = String(e.data);
+        if (stage === 0 && s === 'uciok') { stage = 1; if (c.threads > 1) w.postMessage('setoption name Threads value ' + c.threads); w.postMessage('setoption name Hash value 32'); w.postMessage('isready'); }
+        else if (stage === 1 && s === 'readyok') { stage = 2; clearTimeout(to); w.onmessage = ev => this.onLine(String(ev.data)); w.onerror = () => this.crash(); res(); }
+      };
+      w.onerror = ev => { ev.preventDefault && ev.preventDefault(); clearTimeout(to); rej(new Error('load')); };
+      w.postMessage('uci');
+    });
+  }
+  crash() {
+    const j = this.cur; this.cur = null; try { this.w.terminate(); } catch (e) {}
+    this.ready = null; this.w = null;
+    if (j) j.resolve({ error: true, lines: j.lines, best: null });
+    const n = this.next; this.next = null;
+    this.boot().then(() => { if (n) this.start(n); }).catch(() => { if (n) n.resolve({ error: true, lines: [], best: null }); });
+  }
+  setopt(k, v) { if (this.opts[k] !== v) { this.opts[k] = v; this.w.postMessage('setoption name ' + k + ' value ' + v); } }
+  /* search(fen, {depth, movetime, multipv, elo, onInfo}) -> Promise<{best, lines, depth}> ; newer calls replace older ones */
+  search(fen, o) {
+    o = o || {};
+    return new Promise(resolve => {
+      const job = { fen, o, resolve, lines: [], depth: 0 };
+      if (!engineSafe(fen)) { resolve({ error: true, lines: [], best: null }); return; }
+      if (this.next) this.next.resolve({ cancelled: true, lines: [], best: null });
+      this.next = job;
+      this.boot().then(() => this.pump()).catch(() => { if (this.next === job) { this.next = null; resolve({ error: true, lines: [], best: null }); } });
+    });
+  }
+  pump() {
+    if (!this.w) return;
+    if (this.cur) { if (!this.cur.stopping) { this.cur.stopping = true; this.w.postMessage('stop'); } return; }
+    const j = this.next; if (!j) return; this.next = null; this.start(j);
+  }
+  start(j) {
+    this.cur = j; const o = j.o;
+    this.setopt('UCI_Chess960', o.chess960 ? 'true' : 'false');
+    this.setopt('MultiPV', String(o.multipv || 1));
+    if (o.elo) { this.setopt('UCI_LimitStrength', 'true'); this.setopt('UCI_Elo', String(o.elo)); } else this.setopt('UCI_LimitStrength', 'false');
+    this.w.postMessage('position fen ' + j.fen);
+    this.w.postMessage(o.movetime ? 'go movetime ' + o.movetime : 'go depth ' + (o.depth || 14));
+  }
+  stop() { if (this.next) { this.next.resolve({ cancelled: true, lines: [], best: null }); this.next = null; } if (this.cur && this.w && !this.cur.stopping) { this.cur.stopping = true; this.w.postMessage('stop'); } }
+  onLine(s) {
+    const j = this.cur; if (!j) return;
+    if (s.startsWith('info') && s.includes(' pv ')) {
+      const t = s.split(' '); const at = k => { const i = t.indexOf(k); return i < 0 ? null : t[i + 1]; };
+      const d = +at('depth'), mp = +(at('multipv') || 1), pi = t.indexOf('pv'), si = t.indexOf('score'); if (si < 0 || pi < 0) return;
+      if (t[si + 3] === 'upperbound' || t[si + 3] === 'lowerbound') return;
+      j.lines[mp - 1] = { depth: d, cp: t[si + 1] === 'cp' ? +t[si + 2] : null, mate: t[si + 1] === 'mate' ? +t[si + 2] : null, pv: t.slice(pi + 1, pi + 20) };
+      if (mp === 1) { j.depth = d; const n = at('nps'); if (n) j.nps = +n; }
+      if (!j.stopping && j.o.onInfo) j.o.onInfo(j);
+    } else if (s.startsWith('bestmove')) {
+      this.cur = null; const best = s.split(' ')[1];
+      j.resolve({ best: best && best !== '(none)' ? best : null, lines: j.lines.filter(Boolean), depth: j.depth, cancelled: !!j.stopping && !!this.next });
+      this.pump();
+    }
+  }
+}
+
+window.CT = { START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
+})();

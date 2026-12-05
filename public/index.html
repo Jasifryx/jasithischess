@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jasithis Chess</title>
+<link rel="stylesheet" href="pieces.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#221e1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+/* VOICE: calm club-room coach — encouraging, plain words, the board does the talking
+   IDEA: a wooden training board with a coach's notebook open beside it
+   PICTURE: the board itself, large, with arrows and coloured squares as the coach's pointer
+   COLOUR and TYPE: walnut night / paper day, classic brown squares, green = good, red = mistake; system UI type
+   LAYOUT: tabs across the top; board left, coach's panel right; stacks on narrow screens */
+:root{color-scheme:light dark;--bg:light-dark(#f3eee6,#171412);--panel:light-dark(#fffdf9,#221e1a);--line:light-dark(#e3dbcf,#342e28);--ink:light-dark(#231d17,#efe8de);--mute:light-dark(#6f6254,#a3978a);--lt:#f0d9b5;--dk:#b58863;--acc:#2f9e55;--acc2:#3a7bd5;--bad:#d0453a;--warn:#e0a526;--soft:light-dark(#f7f2ea,#2a2520)}
+:root[data-board=green]{--lt:#eeeed2;--dk:#769656}:root[data-board=blue]{--lt:#dee3e6;--dk:#8ca2ad}:root[data-board=slate]{--lt:#d9d9d9;--dk:#8b8f94}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:500}
+button:hover{border-color:var(--mute)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.warnb{color:var(--bad)}
+select,input[type=text],input[type=number]{min-height:40px;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:0 10px;font-size:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.topin{max-width:1280px;margin:0 auto;padding:8px max(2vw,10px);display:flex;align-items:center;gap:14px}
+.brand{font-weight:750;font-size:18px;white-space:nowrap;display:flex;align-items:center;gap:8px}
+.brand i{width:26px;height:26px;display:inline-block}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}nav::-webkit-scrollbar{display:none}
+nav button{flex:none;border:0;background:none;min-height:38px;padding:0 12px;color:var(--mute)}
+nav button.on{background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+#engstat{font-size:12px;color:var(--mute);white-space:nowrap}
+@media(max-width:720px){#engstat{display:none}.brand span{display:none}}
+</style>
+<header class="top"><div class="topin">
+  <div class="brand"><img src="icon.svg" alt="" width="28" height="28" style="border-radius:7px"><span>Jasithis Chess</span></div>
+  <nav id="nav" aria-label="Sections">
+    <button data-m="home">Home</button><button data-m="games">My games</button><button data-m="puzzles">Puzzles</button>
+    <button data-m="play">Play</button><button data-m="openings">Openings</button><button data-m="endgames">Endgames</button>
+    <button data-m="notation">Notation</button><button data-m="analyze">Analysis</button>
+  </nav>
+  <div id="engstat">Loading Stockfish 19…</div>
+</div></header>
+
+<style>
+.wrap{max-width:1280px;margin:0 auto;padding:16px max(2vw,10px) 40px}
+.main{display:grid;grid-template-columns:minmax(0,min(680px,calc(100vh - 150px))) minmax(320px,1fr);gap:22px;align-items:start}
+.main.noboard{grid-template-columns:minmax(0,1fr)}.main.noboard .boardcol{display:none}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.boardcol{position:sticky;top:64px}
+@media(max-width:900px){.boardcol{position:static}}
+.bwrap{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;width:100%;margin:0 auto}
+.bwrap.noeval{grid-template-columns:minmax(0,1fr)}.bwrap.noeval .evalbar{display:none}
+@media(max-width:900px){.bwrap{max-width:calc(100vh - 170px);min-width:min(100%,300px)}}
+.evalbar{position:relative;border-radius:6px;overflow:hidden;background:#3a3633;border:1px solid var(--line)}
+.evalbar .w{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f4f1ea;transition:height .35s ease}
+.evalbar.flip .w{top:0;bottom:auto}
+.evalbar span{position:absolute;left:0;right:0;text-align:center;font-size:10px;font-weight:700;color:#333;bottom:3px}
+.evalbar span.top{bottom:auto;top:3px;color:#eee}
+.board{position:relative;width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);border-radius:6px;overflow:hidden;box-shadow:0 10px 30px -12px rgba(0,0,0,.5);touch-action:none;user-select:none;-webkit-user-select:none}
+.sq{position:relative;background:var(--lt)}.sq.d{background:var(--dk)}
+.sq.pre::before,.sq.last::before,.sq.sel::before,.sq.chk::before,.sq.good::before,.sq.bad::before,.sq.hint::before,.sq.target::before{content:"";position:absolute;inset:0}
+.sq.last::before{background:rgba(205,210,60,.45)}.sq.pre::before{background:rgba(58,123,213,.45)}.sq.sel::before{background:rgba(20,110,60,.45)}
+.sq.chk::before{background:radial-gradient(circle,rgba(255,0,0,.85) 0,rgba(230,0,0,.5) 35%,transparent 70%)}
+.sq.good::before{background:rgba(47,158,85,.6)}.sq.bad::before{background:rgba(208,69,58,.6)}
+.sq.hint::before{box-shadow:inset 0 0 0 5px var(--acc2)}.sq.target::before{background:rgba(58,123,213,.55)}
+.sq.tg::after{content:"";position:absolute;left:36%;top:36%;width:28%;height:28%;border-radius:50%;background:rgba(20,70,30,.35);z-index:2}
+.sq.tg.cap::after{left:4%;top:4%;width:92%;height:92%;background:none;border:5px solid rgba(20,70,30,.35)}
+.board .pc{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+.sq.drag .pc{opacity:.3}
+.co{position:absolute;font-size:11px;font-weight:650;z-index:1;pointer-events:none}
+.co.f{right:3px;bottom:1px}.co.r{left:3px;top:1px}
+.sq .co{color:var(--dk)}.sq.d .co{color:var(--lt)}
+.arrows{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
+#ghost{position:fixed;width:80px;height:80px;pointer-events:none;z-index:50;display:none;transform:translate(-50%,-50%)}
+.board.editing{outline:3px dashed var(--acc2);outline-offset:3px}
+.plr{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:34px;padding:2px 2px 2px 30px;font-size:14px}
+.bwrap.noeval~.plr,.plr.noindent{padding-left:2px}
+.plr b{font-weight:650}.plr .clk{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;padding:2px 10px;border-radius:7px;background:var(--panel);border:1px solid var(--line)}
+.plr .clk.on{background:var(--ink);color:var(--bg)}.plr .clk.low{color:var(--bad)}
+.boardbar{display:flex;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+.boardbar button{min-width:46px}
+</style>
+<div class="wrap"><div class="main" id="main">
+<section class="boardcol" id="boardcol" aria-label="Board">
+  <div class="plr" id="plrTop"></div>
+  <div class="bwrap" id="bwrap">
+    <div class="evalbar" id="evalbar"><div class="w" id="evalw"></div><span id="evaltxt">0.0</span></div>
+    <div class="board" id="board"></div>
+  </div>
+  <div class="plr" id="plrBot"></div>
+  <div class="boardbar" id="boardbar">
+    <button data-nav="first" aria-label="First move">⏮</button><button data-nav="back" aria-label="Previous move">◀</button>
+    <button data-nav="fwd" aria-label="Next move">▶</button><button data-nav="last" aria-label="Last move">⏭</button>
+    <button data-nav="flip">Flip</button>
+  </div>
+  <i id="ghost" class="pc wp"></i>
+</section>
+
+<style>
+.side{display:grid;gap:14px;align-content:start}
+.panel{display:none;gap:14px;align-content:start}.panel.on{display:grid}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h2{font-size:13px;font-weight:650;color:var(--mute);margin:0 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h3{font-size:17px;margin:0 0 6px;line-height:1.25}
+h1.big{font-size:clamp(26px,3.4vw,38px);line-height:1.05;margin:4px 0 2px;text-wrap:balance}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row label{display:flex;gap:6px;align-items:center;font-size:14px}
+.grow{flex:1}
+.note{font-size:13px;color:var(--mute)}
+.msg{font-size:14px;min-height:1.4em}.msg.err{color:var(--bad)}.msg.ok{color:var(--acc)}
+.coach{font-size:16px;line-height:1.5}
+.coach .k{font-weight:700}
+.bigmove{font-size:30px;font-weight:750;line-height:1.1}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:650;padding:2px 8px;border-radius:99px;background:var(--soft);border:1px solid var(--line);white-space:nowrap}
+.pill.g{background:color-mix(in srgb,var(--acc) 18%,var(--panel));border-color:transparent}.pill.r{background:color-mix(in srgb,var(--bad) 18%,var(--panel));border-color:transparent}
+.pill.y{background:color-mix(in srgb,var(--warn) 22%,var(--panel));border-color:transparent}.pill.b{background:color-mix(in srgb,var(--acc2) 18%,var(--panel));border-color:transparent}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--soft);border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.stat span{font-size:13px;color:var(--mute)}
+.list{display:grid;gap:6px}
+.item{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);text-align:left;width:100%;min-height:48px;font-weight:400}
+.item .t{flex:1;min-width:0}.item .t b{display:block;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item .t span{font-size:13px;color:var(--mute)}
+button.item:hover{border-color:var(--mute)}
+.moves{max-height:260px;overflow:auto;font-variant-numeric:tabular-nums;line-height:2}
+.moves .n{color:var(--mute);margin:0 3px 0 8px}
+.moves a{cursor:pointer;padding:2px 5px;border-radius:5px;white-space:nowrap}
+.moves a:hover{background:var(--line)}.moves a.on{background:var(--acc);color:#fff}
+.moves a.c-inacc{color:#c98a00}.moves a.c-mist{color:#e06a1b}.moves a.c-blun{color:var(--bad);font-weight:700}.moves a.on.c-inacc,.moves a.on.c-mist,.moves a.on.c-blun{color:#fff}
+textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:8px;font-size:14px;resize:vertical}
+.tabs{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:10px;flex-wrap:wrap}
+.tabs button{border:0;background:none;min-height:36px;flex:1}.tabs button.on{background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+input[type=range]{flex:1;accent-color:var(--acc);min-width:120px}
+.lines{display:grid;gap:6px;margin-top:8px}
+.ln{display:flex;gap:10px;align-items:baseline;text-align:left;min-height:36px;padding:6px 10px;width:100%;font-weight:400}
+.ln b{flex:none;min-width:56px;font-variant-numeric:tabular-nums}
+.ln span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}.ln span i{font-style:normal;color:var(--ink);font-weight:650}
+.hidden-best .bigmove,.hidden-best #aScore,.hidden-best .lines{filter:blur(9px);user-select:none}
+.pal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:8px 0}
+.pal button{padding:2px;min-height:44px;position:relative}.pal button.on{border-color:var(--acc2);background:color-mix(in srgb,var(--acc2) 18%,var(--panel))}
+.pal .pc{display:block;width:34px;height:34px;margin:auto}
+details summary{cursor:pointer;font-weight:600}
+.graph{position:relative;height:110px;border-radius:8px;background:var(--soft);overflow:hidden;cursor:pointer}
+.graph svg{position:absolute;inset:0;width:100%;height:100%}
+.acc{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acc>div{background:var(--soft);border-radius:10px;padding:10px 12px}.acc b{font-size:26px;display:block;line-height:1.1}
+.cnt{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.kbd{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:0 5px}
+.ref{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}.ref dt{font-weight:700;font-family:ui-monospace,Menlo,Consolas,monospace}.ref dd{margin:0;color:var(--mute)}
+.huge{font-size:56px;font-weight:800;text-align:center;line-height:1.1;font-variant-numeric:tabular-nums}
+.center{text-align:center}
+.lesson{font-size:15px;line-height:1.55;background:var(--soft);border-radius:10px;padding:10px 12px}
+.hidden{display:none!important}
+.why{margin-top:6px;padding:8px 10px;border-radius:9px;background:var(--soft);font-size:15px;border-left:3px solid var(--acc2)}
+.wk{display:grid;gap:4px;margin-bottom:10px}.wkh{display:flex;justify-content:space-between;align-items:center;gap:8px}.wkh button{min-height:34px}
+.wk .bar i{background:var(--bad)}
+</style>
+<section class="side" id="side">
+
+<!-- ============ HOME ============ -->
+<div class="panel" id="p-home">
+  <div class="card">
+    <h1 class="big" id="hGreet">Your training today</h1>
+    <p class="note" id="hSub">Short, focused sessions. Tap any item to start.</p>
+    <div class="list" id="hPlan"></div>
+  </div>
+  <div class="card" id="hWeak"></div>
+  <div class="card"><h2><span>Progress</span></h2><div class="stats" id="hStats"></div></div>
+  <div class="card">
+    <h2><span>Your accounts (for auto-import)</span></h2>
+    <div class="row"><label for="uCom">Chess.com</label><input type="text" id="uCom" placeholder="username" autocomplete="off" class="grow"></div>
+    <div class="row" style="margin-top:8px"><label for="uLi">Lichess</label><input type="text" id="uLi" placeholder="username" autocomplete="off" class="grow" style="margin-left:22px"></div>
+    <div class="row" style="margin-top:8px"><label><input type="checkbox" id="uAuto" checked> Fetch my new games when I open the trainer</label></div>
+    <div class="row" style="margin-top:8px"><button class="pri" id="uSave">Save &amp; fetch games</button><span class="msg" id="uMsg"></span></div>
+  </div>
+  <div class="card">
+    <h2><span>Settings</span></h2>
+    <div class="row"><label><input type="checkbox" id="sSound" checked> Move sounds</label><label><input type="checkbox" id="sCoords" checked> Board coordinates</label></div>
+    <div class="row" style="margin-top:8px"><label>Board <select id="sBoard"><option value="walnut">Walnut</option><option value="green">Tournament green</option><option value="blue">Ice blue</option><option value="slate">Slate</option></select></label><label><input type="checkbox" id="sPremove" checked> Premoves when playing</label></div>
+    <p class="note" id="engInfo" style="margin:8px 0 0"></p>
+  </div>
+  <div class="card">
+    <h2><span>Backup &amp; app</span></h2>
+    <p class="note" style="margin:0 0 8px">Your progress lives in this browser only. Export a backup now and then, and import it on another device to carry on there.</p>
+    <div class="row"><button id="bExport">Export progress</button><button id="bImportBtn">Import progress</button><input type="file" id="bImport" accept=".json,application/json" hidden><button class="pri hidden" id="bInstall">Install as an app</button></div>
+    <div class="row hidden" id="bConfirm" style="margin-top:8px"><span class="note grow" id="bConfirmTxt"></span><button class="warnb" id="bYes">Replace my progress</button><button id="bNo">Cancel</button></div>
+    <div class="msg" id="bMsg"></div>
+    <p class="note" id="bInstallHint" style="margin:6px 0 0"></p>
+  </div>
+</div>
+
+<!-- ============ GAMES ============ -->
+<div class="panel" id="p-games">
+  <div id="gList">
+    <div class="card">
+      <h2><span>Import your games</span></h2>
+      <div class="row">
+        <button id="gCom" class="pri">Chess.com</button><button id="gLi" class="pri">Lichess</button>
+        <span class="note" id="gWho"></span>
+      </div>
+      <div class="msg" id="gMsg"></div>
+      <details style="margin-top:6px"><summary>Paste a PGN instead</summary>
+        <textarea id="gPgn" placeholder="Paste one or more games in PGN…" aria-label="PGN"></textarea>
+        <div class="row" style="margin-top:6px"><label>I played <select id="gSide"><option value="w">White</option><option value="b">Black</option></select></label><button id="gPaste">Add game</button></div>
+      </details>
+    </div>
+    <div class="card" id="gWeak"></div>
+    <div class="card">
+      <h2><span>Your games</span><span class="row" style="gap:6px"><label class="note">Analysis <select id="gDepth"><option value="11">Fast</option><option value="14" selected>Normal</option><option value="18">Deep</option></select></label></span></h2>
+      <div class="list" id="gItems"></div>
+    </div>
+  </div>
+  <div id="gReview" class="hidden" style="display:grid;gap:14px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><button id="rBack">← All games</button><a id="rLink" class="note" target="_blank" rel="noopener"></a></div>
+      <h3 id="rTitle" style="margin-top:10px"></h3><div class="note" id="rSub"></div>
+      <div id="rProg" style="margin-top:10px"><div class="bar"><i id="rBar"></i></div><div class="note" id="rProgTxt"></div></div>
+    </div>
+    <div class="card" id="rSummary">
+      <div class="acc"><div><span class="note" id="rWName">White</span><b id="rWAcc">–</b><div class="cnt" id="rWCnt"></div></div><div><span class="note" id="rBName">Black</span><b id="rBAcc">–</b><div class="cnt" id="rBCnt"></div></div></div>
+      <div class="coach" id="rBook" style="margin-top:12px;font-size:15px"></div>
+      <div class="graph" id="rGraph" style="margin-top:12px" title="Click to jump to a move"><svg id="rGraphSvg"></svg></div>
+      <div class="row" style="margin-top:12px"><button class="pri" id="rFix">Fix my mistakes</button><button id="rNext">Next mistake ▶</button><button id="rAnalyze">Open in analysis</button></div>
+    </div>
+    <div class="card"><div class="coach" id="rCoach">Step through the game with the arrows, or click a move.</div></div>
+    <div class="card"><h2><span>Moves</span></h2><div class="moves" id="rMoves"></div></div>
+  </div>
+  <div id="gFix" class="hidden" style="display:grid;gap:14px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><button id="fBack">← Back to review</button><span class="pill" id="fCount"></span></div>
+      <h3 id="fTitle" style="margin-top:10px">Find a better move</h3>
+      <div class="coach" id="fCoach"></div>
+      <div class="row" style="margin-top:12px"><button id="fHint">Hint</button><button id="fShow">Show answer</button><button id="fSkip">Skip</button><button class="pri hidden" id="fNext">Next ▶</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ PUZZLES ============ -->
+<div class="panel" id="p-puzzles">
+  <div class="card">
+    <div class="tabs" id="zSrc" role="tablist"><button data-s="lichess">Lichess puzzles</button><button data-s="mine">My mistakes</button><button data-s="starter">Starter set</button><button data-s="storm">Puzzle Storm</button></div>
+    <div class="row" id="zOpts" style="margin-top:10px">
+      <label>Theme <select id="zTheme"></select></label>
+      <label>Difficulty <select id="zDiff"><option value="easiest">Easiest</option><option value="easier">Easier</option><option value="normal" selected>Normal</option><option value="harder">Harder</option><option value="hardest">Hardest</option></select></label>
+    </div>
+  </div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><span class="pill b" id="zRating">Rating 1200</span><span class="pill" id="zStreak">Streak 0</span><span class="pill" id="zPRating"></span></div>
+    <h3 id="zTitle" style="margin-top:10px">Loading puzzle…</h3>
+    <div class="coach" id="zCoach"></div>
+    <div class="row" style="margin-top:6px"><span class="note" id="zThemes"></span></div>
+    <div class="row" style="margin-top:12px"><button id="zHint">Hint</button><button id="zSol">Show solution</button><button id="zRetry" class="hidden">Retry</button><button class="pri" id="zNext">Next puzzle</button><button id="zAn">Analyse</button></div>
+  </div>
+  <div class="card"><h2><span>Recent</span></h2><div class="row" id="zHist"></div></div>
+</div>
+
+<!-- ============ PLAY ============ -->
+<div class="panel" id="p-play">
+  <div class="card" id="pSetup">
+    <h3>Play Stockfish 19</h3>
+    <div class="row" style="margin-top:6px"><span class="note">Level</span><input type="range" id="pLvl" min="1" max="10" value="4" aria-label="Engine level"><b id="pLvlTxt"></b></div>
+    <div class="row" style="margin-top:8px">
+      <label>Colour <select id="pCol"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label>
+      <label>Clock <select id="pTc"><option value="0">No clock</option><option value="300+3">5+3</option><option value="600+5">10+5</option><option value="900+10">15+10</option></select></label>
+      <label>Start <select id="pStart"><option value="std">Standard</option><option value="960">Chess960</option></select></label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="pri" id="pGo">Start game</button></div>
+  </div>
+  <div class="card hidden" id="pGame">
+    <h3 id="pStatus">Your move</h3><div class="note" id="pSub"></div>
+    <div class="row" style="margin-top:10px"><button id="pHint">Hint</button><button id="pUndo">Take back</button><button id="pResign" class="warnb">Resign</button><button id="pNew">New game</button><button class="pri hidden" id="pReview">Review this game</button></div>
+  </div>
+  <div class="card"><h2><span>Moves</span></h2><div class="moves" id="pMoves"></div></div>
+</div>
+
+<!-- ============ OPENINGS ============ -->
+<div class="panel" id="p-openings">
+  <div id="oHome" style="display:grid;gap:14px">
+    <div class="card">
+      <h3>One system for both colours</h3>
+      <p class="coach" style="margin:4px 0 10px">London as White, Caro-Kann against 1.e4 and the Slav against 1.d4 all share one idea: <span class="k">get the light/dark bishop out before the e-pawn locks it in</span>, then build a solid pawn chain. Learn a line, then drill it until it's automatic.</p>
+      <div class="row"><button class="pri" id="oDue">Drill due lines</button><span class="note" id="oDueTxt"></span></div>
+    </div>
+    <div class="list" id="oCourses"></div>
+  </div>
+  <div id="oCourse" class="hidden" style="display:grid;gap:14px">
+    <div class="card"><div class="row" style="justify-content:space-between"><button id="oBack">← All openings</button><span class="pill" id="oSide"></span></div><h3 id="oName" style="margin-top:10px"></h3><p class="note" id="oBlurb" style="margin:0"></p></div>
+    <div class="list" id="oLines"></div>
+  </div>
+  <div id="oTrain" class="hidden" style="display:grid;gap:14px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><button id="oTBack">← Lines</button><span class="pill" id="oTMode"></span></div>
+      <h3 id="oTName" style="margin-top:10px"></h3>
+      <div class="coach" id="oTCoach" style="min-height:3em"></div>
+      <div class="row" style="margin-top:10px" id="oTLearnBtns"><button id="oPrev">◀ Back</button><button class="pri" id="oNextMv">Next move ▶</button><button id="oToDrill">Drill this line</button></div>
+      <div class="row hidden" style="margin-top:10px" id="oTDrillBtns"><button id="oTHint">Hint</button><button id="oTRestart">Restart</button><button class="pri hidden" id="oTNext">Next line ▶</button></div>
+    </div>
+    <div class="card"><h2><span>Line</span></h2><div class="moves" id="oTMoves"></div></div>
+  </div>
+</div>
+
+<!-- ============ ENDGAMES ============ -->
+<div class="panel" id="p-endgames">
+  <div id="eHome" class="list"></div>
+  <div id="eTrain" class="hidden" style="display:grid;gap:14px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><button id="eBack">← All endgames</button><span class="pill" id="eGoal"></span></div>
+      <h3 id="eName" style="margin-top:10px"></h3>
+      <div class="lesson" id="eLesson"></div>
+      <div class="coach" id="eCoach" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px"><button id="eHint">Hint</button><button id="eShow">Play a move for me</button><button id="eRestart">Restart</button><button class="pri hidden" id="eNext">Next endgame ▶</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ NOTATION ============ -->
+<div class="panel" id="p-notation">
+  <div class="card">
+    <div class="tabs" id="nModes"><button data-n="find">Find the square</button><button data-n="name">Name the square</button><button data-n="read">Play the move</button><button data-n="write">Write the move</button></div>
+    <div class="row" style="margin-top:10px"><label>Board from <select id="nSide"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label><label><input type="checkbox" id="nCoords"> Show coordinates</label></div>
+  </div>
+  <div class="card center">
+    <div class="note" id="nTask">Pick a drill and press Start.</div>
+    <div class="huge" id="nBig">e4</div>
+    <div class="row hidden" id="nInputRow" style="justify-content:center;margin-top:6px"><input type="text" id="nInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" style="width:160px;text-align:center"><button id="nSubmit">Enter</button></div>
+    <div class="msg" id="nMsg"></div>
+    <div class="row" style="justify-content:center;margin-top:8px"><span class="pill" id="nScore">Score 0</span><span class="pill" id="nTime">30s</span><span class="pill b" id="nBest">Best –</span></div>
+    <div class="row" style="justify-content:center;margin-top:12px"><button class="pri" id="nStart">Start</button></div>
+  </div>
+  <div class="card">
+    <details><summary>How chess notation works</summary>
+      <dl class="ref" style="margin-top:10px">
+        <dt>K Q R B N</dt><dd>King, Queen, Rook, Bishop, kNight. Pawns have no letter: <span class="kbd">e4</span> is a pawn to e4.</dd>
+        <dt>Nf3</dt><dd>Piece letter + the square it lands on.</dd>
+        <dt>x</dt><dd>Capture. <span class="kbd">Bxe5</span> bishop takes on e5; pawns use their file: <span class="kbd">exd5</span>.</dd>
+        <dt>+ / #</dt><dd>Check / checkmate.</dd>
+        <dt>O-O</dt><dd>Castle kingside. <span class="kbd">O-O-O</span> is queenside.</dd>
+        <dt>e8=Q</dt><dd>Pawn promotes to a queen.</dd>
+        <dt>Nbd2</dt><dd>Two knights could go to d2: add the file (or rank, <span class="kbd">R1e2</span>) the piece came from.</dd>
+        <dt>exd6 e.p.</dt><dd>En passant: the pawn lands behind the pawn it captures.</dd>
+        <dt>! ? !! ?? !? ?!</dt><dd>Good, mistake, brilliant, blunder, interesting, dubious.</dd>
+        <dt>a–h, 1–8</dt><dd>Files are letters left to right from White's side, ranks are numbers from White's side. a1 is always a dark square in White's bottom-left.</dd>
+      </dl>
+    </details>
+  </div>
+</div>
+
+<!-- ============ ANALYSIS ============ -->
+<div class="panel" id="p-analyze">
+  <div class="card" id="aEng">
+    <h2><span>Best move</span><span id="aDepthTxt"></span></h2>
+    <div class="row"><div class="bigmove" id="aBest">…</div><div class="note" style="font-size:18px;font-weight:650" id="aScore"></div></div>
+    <div class="lines" id="aLines"></div>
+    <div class="row" style="margin-top:10px"><button class="pri" id="aPlay">Play best move</button><button id="aGuess" aria-pressed="false">Guess mode: off</button></div>
+  </div>
+  <div class="card">
+    <h2><span>Search depth</span><span id="aDval">16</span></h2>
+    <div class="row"><input type="range" id="aDepth" min="8" max="28" value="16" aria-label="Search depth"></div>
+  </div>
+  <div class="card">
+    <h2><span>Moves</span></h2>
+    <div class="row" style="margin-bottom:8px"><button id="aNew">New game</button><button id="aNew960">New 960</button><button id="aReview">Review this game</button></div>
+    <div class="moves" id="aMoves"></div>
+  </div>
+  <div class="card">
+    <h2><span>Set up a position</span></h2>
+    <div class="row"><button id="aEdit">Edit board</button><button id="aCopyFen">Copy FEN</button><button id="aCopyPgn">Copy PGN</button></div>
+    <div id="aEditor" hidden>
+      <div class="pal" id="aPal"></div>
+      <div class="row"><label><input type="checkbox" id="ae960"> Chess960</label><label>To move <select id="aTurn"><option value="w">White</option><option value="b">Black</option></select></label></div>
+      <div class="row" style="margin-top:6px"><label><input type="checkbox" id="acK"> White O-O</label><label><input type="checkbox" id="acQ"> White O-O-O</label><label><input type="checkbox" id="ack"> Black O-O</label><label><input type="checkbox" id="acq"> Black O-O-O</label></div>
+      <div class="row" style="margin-top:8px"><button id="aeStart">Start position</button><button id="aeRand">Random 960</button><button id="aeClear">Clear</button><button id="aeCancel">Cancel</button><button class="pri" id="aeDone">Done</button></div>
+    </div>
+    <div style="margin-top:10px"><textarea id="aPaste" placeholder="Paste a FEN or a PGN here…" aria-label="FEN or PGN"></textarea></div>
+    <div class="row" style="margin-top:6px"><button id="aLoad">Load</button><span class="msg" id="aMsg"></span></div>
+  </div>
+  <p class="note">Arrow keys step through moves · F flips. In Chess960, castle by dropping the king on its rook.</p>
+</div>
+
+</section>
+</div></div>
+
+<style>
+.promo{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;place-items:center;z-index:60}
+.promo.on{display:grid}
+.promo>div{background:var(--panel);border-radius:12px;padding:12px;display:flex;gap:8px}
+.promo button{width:72px;height:72px;padding:4px}.promo .pc{display:block;width:100%;height:100%}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:70;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1}
+</style>
+<div class="promo" id="promo"><div id="promoBox"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/chess.js"></script>
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/coach.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

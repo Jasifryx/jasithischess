@@ -1,0 +1,123 @@
+/* Coach: explains why a move was a mistake in plain English and tags it with a tactical theme. Standard chess only. */
+(function () {
+'use strict';
+const C = window.CT;
+const V = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+const FILES = 'abcdefgh';
+
+function load(fen, side) { const p = fen.split(' '); if (side) p[1] = side; p[3] = '-'; const g = new Chess(); return g.load(p.join(' ')) ? g : null; }
+function pieceAt(fen, sq) { const ch = C.bmap(fen)[sq]; return ch ? { c: C.isW(ch) ? 'w' : 'b', t: ch.toLowerCase() } : null; }
+/* squares of `by`-coloured pieces that can capture on sq (sq holds an enemy of `by`) */
+function attackers(fen, sq, by) { const g = load(fen, by); if (!g) return []; return g.moves({ verbose: true }).filter(m => m.to === sq).map(m => m.from); }
+/* defenders of the piece on sq: flip its colour and count its own side's captures */
+function defenders(fen, sq) {
+  const pc = pieceAt(fen, sq); if (!pc || pc.t === 'k') return [];
+  const g = load(fen, pc.c); if (!g) return [];
+  g.remove(sq); g.put({ type: pc.t, color: pc.c === 'w' ? 'b' : 'w' }, sq);
+  const p = g.fen().split(' '); p[1] = pc.c; const h = load(p.join(' ')); if (!h) return [];
+  return h.moves({ verbose: true }).filter(m => m.to === sq).map(m => m.from);
+}
+function material(fen, c) { let s = 0; for (const ch of fen.split(' ')[0]) { const t = ch.toLowerCase(); if (V[t] && t !== 'k' && (C.isW(ch) ? 'w' : 'b') === c) s += V[t]; } return s; }
+function phaseOf(fen) {
+  const n = +fen.split(' ')[5] || 1;
+  const heavy = c => { let s = 0; for (const ch of fen.split(' ')[0]) { const t = ch.toLowerCase(); if ('nbrq'.includes(t) && (C.isW(ch) ? 'w' : 'b') === c) s += V[t]; } return s; };
+  if (heavy('w') <= 13 && heavy('b') <= 13) return 'endgame';
+  return n <= 12 ? 'opening' : 'middlegame';
+}
+function verbose(fen, uci) { const g = load(fen); if (!g) return null; const m = g.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' }); return m ? { m, fen: g.fen() } : null; }
+function rays(t) { return { b: [[1, 1], [1, -1], [-1, 1], [-1, -1]], r: [[1, 0], [-1, 0], [0, 1], [0, -1]], q: [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]] }[t] || []; }
+function walk(fen, from, d) { const m = C.bmap(fen), out = []; let f = FILES.indexOf(from[0]) + d[0], r = +from[1] + d[1]; while (f >= 0 && f < 8 && r >= 1 && r <= 8) { const sq = FILES[f] + r; if (m[sq]) out.push(sq); if (out.length === 2) break; f += d[0]; r += d[1]; } return out; }
+/* pieces of colour `victim` attacked by the piece on sq */
+function targetsOf(fen, sq, victim) {
+  const pc = pieceAt(fen, sq); if (!pc) return [];
+  const g = load(fen, pc.c); if (!g) return [];
+  const out = g.moves({ verbose: true }).filter(m => m.from === sq && m.captured).map(m => ({ sq: m.to, t: m.captured }));
+  // king attacked? (check given by this piece)
+  const kingSq = Object.entries(C.bmap(fen)).find(([s, ch]) => ch === (victim === 'w' ? 'K' : 'k'));
+  if (kingSq) { const h = load(fen, victim); if (h && h.in_check()) { const g2 = load(fen, pc.c); if (g2) { g2.remove(kingSq[0]); g2.put({ type: 'q', color: victim }, kingSq[0]); if (g2.moves({ verbose: true }).some(m => m.from === sq && m.to === kingSq[0])) out.push({ sq: kingSq[0], t: 'k' }); } } }
+  const seen = new Set(); return out.filter(x => !seen.has(x.sq) && seen.add(x.sq));
+}
+const lname = (t, sq) => `${NAME[t]} on ${sq}`;
+function lineSan(fen, pv, n) { const out = []; let f = fen; for (let i = 0; i < Math.min(n, pv.length); i++) { const r = C.playUci(f, pv[i]); if (!r) break; out.push(r.san); f = r.fen; } return out.join(' '); }
+
+/* Explain a flagged move.
+   fen: position before the move, played: uci, best: engine's best uci there,
+   pvAfter: engine line from the position after the played move (opponent first), evalAfter: {cp,mate} from opponent's view,
+   evalBefore: {cp,mate} from mover's view, pvBest: engine line from fen (starts with best) */
+function explain(o) {
+  const me = o.fen.split(' ')[1], opp = me === 'w' ? 'b' : 'w', themes = []; let why = '';
+  const pl = verbose(o.fen, o.played); if (!pl) return { why: '', themes: [], phase: phaseOf(o.fen) };
+  const A = pl.fen, pv = o.pvAfter || [], ea = o.evalAfter || {};
+  const reply = pv[0] && verbose(A, pv[0]);
+  if (ea.mate != null && ea.mate > 0) {
+    let f = A; for (let i = 0; i < Math.min(pv.length, ea.mate * 2 - 1); i++) { const r = C.playUci(f, pv[i]); if (!r) break; f = r.fen; }
+    const g = load(f); let back = false;
+    if (g && g.in_checkmate()) {
+      const ks = Object.entries(C.bmap(f)).find(([s, ch]) => ch === (me === 'w' ? 'K' : 'k')), kr = me === 'w' ? '1' : '8';
+      if (ks && ks[0][1] === kr) { const ch = attackers(f.replace(/ [wb] /, ' ' + opp + ' ').replace(/(^|\/)([^/ ]*)/g, '$1$2'), ks[0], opp); back = ch.some(sq => sq[1] === kr && 'rq'.includes((pieceAt(f, sq) || {}).t)); }
+    }
+    themes.push(back ? 'backRankMate' : 'allowedMate');
+    why = `This allows mate in ${ea.mate}${back ? ' on your back rank' : ''}: ${lineSan(A, pv, ea.mate * 2 - 1)}.`;
+  } else if (reply) {
+    const r = reply.m, R = reply.fen;
+    if (r.captured) {
+      const def = defenders(A, r.to);
+      if (!def.length) { themes.push('hangingPiece'); why = `This leaves your ${lname(r.captured, r.to)} undefended — ${r.san} just takes it.`; }
+      else if (V[r.piece] < V[r.captured] && V[r.captured] >= 3) { themes.push('hangingPiece'); why = `Your ${lname(r.captured, r.to)} can be taken by a ${NAME[r.piece]} (${r.san}), which is worth less.`; }
+    }
+    if (!why) {
+      const tg = targetsOf(R, r.to, me).filter(x => V[x.t] >= 3);
+      if (tg.length >= 2) { themes.push('fork'); const ns = tg.slice(0, 2).map(x => x.t === 'k' ? 'king' : lname(x.t, x.sq)); why = `This allows ${r.san}, a ${NAME[r.piece]} fork of your ${ns[0]} and ${ns[1]}.`; }
+    }
+    if (!why && 'brq'.includes(r.piece)) {
+      for (const d of rays(r.piece)) {
+        const hit = walk(R, r.to, d); if (hit.length < 2) continue;
+        const a = pieceAt(R, hit[0]), b = pieceAt(R, hit[1]); if (!a || !b || a.c !== me || b.c !== me) continue;
+        if (b.t === 'k' && a.t !== 'k' && V[a.t] > V[r.piece] - 1) { themes.push('pin'); why = `This allows ${r.san}, pinning your ${NAME[a.t]} to your king.`; break; }
+        if ((a.t === 'k' || V[a.t] > V[b.t]) && V[b.t] >= 3) { themes.push('skewer'); why = `This allows ${r.san}, a skewer: your ${a.t === 'k' ? 'king' : NAME[a.t]} has to move and your ${lname(b.t, b.sq || hit[1])} falls.`; break; }
+      }
+    }
+    if (!why) {
+      // discovered attack: another enemy line piece now hits something big through the square the reply vacated
+      const m = C.bmap(R);
+      for (const [sq, ch] of Object.entries(m)) {
+        const c = C.isW(ch) ? 'w' : 'b', t = ch.toLowerCase(); if (c !== opp || !'brq'.includes(t) || sq === r.to) continue;
+        const tg = targetsOf(R, sq, me).filter(x => V[x.t] >= 3 && !targetsOf(A, sq, me).some(y => y.sq === x.sq));
+        if (tg.length) { themes.push('discoveredAttack'); why = `This allows ${r.san}, uncovering an attack by the ${NAME[t]} on your ${tg[0].t === 'k' ? 'king' : lname(tg[0].t, tg[0].sq)}.`; break; }
+      }
+    }
+    if (!why) {
+      let f = A; for (let i = 0; i < Math.min(pv.length, 6); i++) { const x = C.playUci(f, pv[i]); if (!x) break; f = x.fen; }
+      const lost = (material(A, me) - material(f, me)) - (material(A, opp) - material(f, opp));
+      if (lost >= 2) { themes.push('losesMaterial'); why = `After ${r.san} you lose material: ${lineSan(A, pv, 6)}.`; }
+    }
+  }
+  // what you missed
+  const eb = o.evalBefore || {};
+  if (eb.mate != null && eb.mate > 0) { themes.push('missedMate'); const t = `You had mate in ${eb.mate}: ${lineSan(o.fen, o.pvBest || [o.best], eb.mate * 2 - 1)}.`; why = why ? why + ' ' + t : t; }
+  else if (o.best) {
+    const b = verbose(o.fen, o.best);
+    if (b && b.m.captured && V[b.m.captured] >= 3 && (!defenders(o.fen, b.m.to).length || V[b.m.piece] < V[b.m.captured])) { themes.push('missedWin'); const t = `${b.m.san} would have won a ${NAME[b.m.captured]}.`; why = why ? why + ' ' + t : t; }
+    else if (b && !why) { const tg = targetsOf(b.fen, b.m.to, opp).filter(x => V[x.t] >= 3); if (tg.length >= 2) { themes.push('missedFork'); why = `${b.m.san} was a fork of the ${tg[0].t === 'k' ? 'king' : NAME[tg[0].t]} and ${tg[1].t === 'k' ? 'king' : NAME[tg[1].t]}.`; } }
+  }
+  if (!why) { themes.push('positional'); why = o.best ? `No tactic, just a worse position. ${C.playUci(o.fen, o.best) ? C.playUci(o.fen, o.best).san : 'The engine move'} kept things better${pv[0] ? `; after your move ${lineSan(A, pv, 1)} is strong` : ''}.` : ''; }
+  return { why, themes, phase: phaseOf(o.fen) };
+}
+
+const THEME_INFO = {
+  hangingPiece: { label: 'Leaving pieces undefended', tip: 'Before every move, ask: what does this leave unprotected?', angle: 'hangingPiece' },
+  fork: { label: 'Walking into forks', tip: 'Watch enemy knights and queens — check every square they can jump to.', angle: 'fork' },
+  pin: { label: 'Getting pinned', tip: 'Avoid lining up a piece in front of your king or queen.', angle: 'pin' },
+  skewer: { label: 'Getting skewered', tip: 'Keep your king and big pieces off the same open line.', angle: 'skewer' },
+  discoveredAttack: { label: 'Missing discovered attacks', tip: 'When an enemy piece moves, see what line it opens up.', angle: 'discoveredAttack' },
+  allowedMate: { label: 'Allowing checkmate', tip: 'Every move, check your opponent’s checks first.', angle: 'mateIn2' },
+  backRankMate: { label: 'Back-rank weakness', tip: 'Give your king an escape square (h3/h6 or g3/g6) once things open up.', angle: 'backRankMate' },
+  losesMaterial: { label: 'Losing material to tactics', tip: 'Count attackers and defenders before you commit a piece.', angle: 'mix' },
+  missedMate: { label: 'Missing checkmates', tip: 'Look at every check you have, every move.', angle: 'mateIn2' },
+  missedWin: { label: 'Missing free pieces', tip: 'Scan for undefended enemy pieces before you play.', angle: 'hangingPiece' },
+  missedFork: { label: 'Missing your own forks', tip: 'Look for squares where one piece hits two targets.', angle: 'fork' },
+  positional: { label: 'Slow or aimless moves', tip: 'When nothing is attacked, improve your worst piece.', angle: 'quietMove' }
+};
+C.explain = explain; C.THEME_INFO = THEME_INFO; C.phaseOf = phaseOf;
+})();
