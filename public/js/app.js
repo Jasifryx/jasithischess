@@ -4,7 +4,10 @@ const C = window.CT, D = window.TRAINER_DATA, $ = C.$, esc = C.esc, store = C.st
 const board = new C.Board($('board'), $('ghost'));
 const eng = new C.Engine('main');   // analysis, reviews, hints, checks
 const opp = new C.Engine('opp');    // the opponent in play and endgames
-const NET_HINT = ' If you’re using the preview inside claude.ai, outside connections are blocked there — it works on your hosted (Cloudflare) copy. You can paste a PGN instead.';
+const inClaude = (() => { try { return window.top !== window || /claude\.ai|claudeusercontent/.test(location.hostname); } catch (e) { return true; } })();
+const why = e => !e ? '' : e.status === 429 ? ' (chess.com says too many requests — wait a minute and try again)' : e.status ? ` (server answered ${e.status})` : e.name === 'AbortError' ? ' (timed out)' : ` (${String(e.message || e).slice(0, 80)})`;
+const NET_HINT_FULL = ' You’re in the claude.ai preview, which blocks outside connections — open your Cloudflare site instead. You can paste a PGN here meanwhile.';
+const NET_HINT = inClaude ? NET_HINT_FULL : '';
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const rint = n => Math.floor(Math.random() * n);
 const sideName = c => c === 'w' ? 'White' : 'Black';
@@ -13,8 +16,10 @@ let toastT = 0;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600); }
 async function fetchJSON(url, opt) {
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
-  try { const r = await fetch(url, Object.assign({}, opt, { signal: ctl.signal })); if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return await r.json(); }
-  finally { clearTimeout(t); }
+  for (let attempt = 0; ; attempt++) {
+    try { const r = await fetch(url, Object.assign({}, opt, { signal: ctl.signal })); if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; if (r.status === 429 && attempt === 0) { await C.sleep(2000); continue; } throw e; } clearTimeout(t); return await r.json(); }
+    catch (e) { if (e.status == null && e.name !== 'AbortError' && attempt === 0) { await C.sleep(1200); continue; } clearTimeout(t); throw e; }
+  }
 }
 function pvSan(fen, pv, max) {
   const fp = fen.split(' '); let n = +fp[5] || 1, w = fp[1] === 'w', f = fen; const out = [];
@@ -195,8 +200,8 @@ async function fetchLi(u) {
 async function importAll(loud) {
   const uc = store.get('uCom', ''), ul = store.get('uLi', ''); if (!uc && !ul) return { msg: 'Add a username first.', err: true };
   let added = 0; const errs = [];
-  if (uc) try { added += mergeGames(await fetchCom(uc)); } catch (e) { errs.push(e.status === 404 ? `chess.com: no player “${uc}”.` : 'Couldn’t reach chess.com.'); }
-  if (ul) try { added += mergeGames(await fetchLi(ul)); } catch (e) { errs.push(e.status === 404 ? `Lichess: no player “${ul}”.` : 'Couldn’t reach Lichess.'); }
+  if (uc) try { added += mergeGames(await fetchCom(uc)); } catch (e) { console.error('chess.com import', e); errs.push(e.status === 404 ? `chess.com: no player “${uc}”.` : 'Couldn’t reach chess.com' + why(e) + '.'); }
+  if (ul) try { added += mergeGames(await fetchLi(ul)); } catch (e) { console.error('lichess import', e); errs.push(e.status === 404 ? `Lichess: no player “${ul}”.` : 'Couldn’t reach Lichess' + why(e) + '.'); }
   store.set('lastImport', Date.now());
   if (errs.length && !added) return { msg: errs.join(' ') + (errs.some(x => x.startsWith('Couldn')) ? NET_HINT : ''), err: true };
   return { msg: `${added ? added + ' new game' + (added > 1 ? 's' : '') + ' imported.' : 'No new games.'}${errs.length ? ' ' + errs.join(' ') : ''}`, err: false, added };
@@ -237,7 +242,7 @@ async function importOne(which) {
   const u = store.get(which === 'com' ? 'uCom' : 'uLi', '') || prompt2(which); if (!u) return;
   $('gMsg').textContent = 'Fetching your games…'; $('gMsg').className = 'msg';
   try { const n = mergeGames(which === 'com' ? await fetchCom(u) : await fetchLi(u)); $('gMsg').textContent = n ? `${n} new game${n > 1 ? 's' : ''} imported.` : 'You’re up to date — no new games.'; $('gMsg').className = 'msg ok'; renderGameList(); }
-  catch (e) { $('gMsg').textContent = (e.status === 404 ? `No player called “${u}”.` : `Couldn’t reach ${which === 'com' ? 'chess.com' : 'Lichess'}.` + NET_HINT); $('gMsg').className = 'msg err'; }
+  catch (e) { console.error('import', e); $('gMsg').textContent = (e.status === 404 ? `No player called “${u}”.` : `Couldn’t reach ${which === 'com' ? 'chess.com' : 'Lichess'}${why(e)}.` + NET_HINT); $('gMsg').className = 'msg err'; }
 }
 function prompt2(which) { go('home'); $(which === 'com' ? 'uCom' : 'uLi').focus(); toast('Add your username, then press Save.'); return null; }
 $('gPaste').onclick = () => {
