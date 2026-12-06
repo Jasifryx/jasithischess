@@ -903,17 +903,53 @@ function eHome() {
 }
 $('eHome').onclick = e => { const b = e.target.closest('[data-e]'); if (b) eStart(D.ENDGAMES.find(x => x.id === b.dataset.e)); };
 $('eBack').onclick = () => { E.tok++; opp.stop(); eHome(); };
-function eStart(e) {
-  E.e = e; E.fen = e.fen; E.moves = 0; E.over = false; E.tok++; E.me = e.fen.split(' ')[1]; E.reps = { [C.posKey(e.fen)]: 1 }; E.hist = [];
+/* ---- random positions with the same idea ---- */
+const FL = 'abcdefgh';
+const sqOf = (f, r) => (f >= 0 && f < 8 && r >= 1 && r <= 8) ? FL[f] + r : null;
+const dist = (a, b) => Math.max(Math.abs(FL.indexOf(a[0]) - FL.indexOf(b[0])), Math.abs(+a[1] - +b[1]));
+function fenFrom(map, turn) { return C.placement(map) + ' ' + turn + ' - - 0 1'; }
+function rsq(fMin = 0, fMax = 7, rMin = 1, rMax = 8) { return FL[fMin + rint(fMax - fMin + 1)] + (rMin + rint(rMax - rMin + 1)); }
+const GEN = {
+  kqk: () => mateGen({ Q: 1 }), krk: () => mateGen({ R: 1 }), ladder: () => mateGen({ R: 2 }),
+  'kpk-win': () => { const f = 1 + rint(6), r = 2 + rint(3), P = sqOf(f, r), K = sqOf(f + rint(3) - 1, r + 2), k = sqOf(f + rint(5) - 2, r + 2 + rint(3)); if (!K || !k || dist(K, k) < 2 || k === P || dist(k, P) < 2) return null; return fenFrom({ [P]: 'P', [K]: 'K', [k]: 'k' }, 'w'); },
+  'kpk-draw': () => { const f = 1 + rint(6), r = 2 + rint(3), P = sqOf(f, r), k = sqOf(f + rint(3) - 1, r + 2 + rint(3)), K = sqOf(f + (rint(2) ? 1 : -1), r - rint(2)); if (!k || !K || dist(K, k) < 2 || K === P) return null; return fenFrom({ [P]: 'P', [K]: 'K', [k]: 'k' }, 'b'); },
+  square: () => { const f = rint(8), r = 4 + rint(3), p = sqOf(f, r), toQ = r - 1; const K = rsq(Math.max(0, f - toQ), Math.min(7, f + toQ), 1, Math.min(8, r)); const k = rsq(f < 4 ? 5 : 0, f < 4 ? 7 : 2, 5, 8); if (K === p || dist(K, p) < 3 || dist(k, p) < 4 || dist(K, k) < 2) return null; return fenFrom({ [p]: 'p', [K]: 'K', [k]: 'k' }, 'w'); },
+  lucena: () => { const p = 1 + rint(6), sd = rint(2) ? 1 : -1; const fk = p + 2 * sd, fr = p + sd, fbr = p - sd; if (fk < 0 || fk > 7 || fbr < 0 || fbr > 7) return null; const m = { [sqOf(p, 8)]: 'K', [sqOf(p, 7)]: 'P', [sqOf(fk, 8)]: 'k', [sqOf(fr, 1 + rint(3))]: 'R', [sqOf(fbr, 1 + rint(3))]: 'r' }; if (Object.keys(m).length < 5) return null; return fenFrom(m, 'w'); },
+  philidor: () => { const p = 1 + rint(6), side = rint(2) ? 1 : -1, K = sqOf(p + side, 5), kf = sqOf(p + (rint(3) - 1), 8), far = p < 4 ? 7 : 0; const rr = sqOf(far, 6), R = sqOf(rint(8), 1 + rint(2)); const m = { [sqOf(p, 5)]: 'P', [K]: 'K', [kf]: 'k', [rr]: 'r' }; if (!K || !kf || m[R] || dist(K, kf) < 2) return null; m[R] = 'R'; if (Object.keys(m).length < 5) return null; return fenFrom(m, 'b'); }
+};
+function mateGen(extra) {
+  const m = {}; const K = rsq(), k = rsq(1, 6, 2, 7); if (dist(K, k) < 3) return null; m[K] = 'K'; m[k] = 'k';
+  for (const [t, n] of Object.entries(extra)) for (let i = 0; i < n; i++) { const q = rsq(); if (m[q] || dist(q, k) < 2) return null; m[q] = t; }
+  return fenFrom(m, 'w');
+}
+function sideScore(lines, pov, fen) { const l = lines && lines[0]; if (!l) return null; const s = fen.split(' ')[1] === pov ? 1 : -1; return l.mate != null ? { mate: l.mate * s } : { cp: l.cp * s }; }
+const winning = x => x && (x.mate != null ? x.mate > 0 : x.cp >= 350);
+const losing = x => x && (x.mate != null ? x.mate < 0 : x.cp <= -350);
+async function ePosition(e) {
+  const g = GEN[e.id]; if (!g) return e.fen;
+  for (let t = 0; t < 40; t++) {
+    const f = g(); if (!f || !C.validFen(f) || C.stateOf(f)) continue;
+    const me = f.split(' ')[1]; const r = await eng.search(f, { depth: 14 }); const sc = sideScore(r.lines, me, f); if (!sc) continue;
+    if (e.goal === 'draw' ? (!losing(sc) && !winning(sc) && Math.abs(sc.cp || 0) < 120) : winning(sc)) return f;
+  }
+  return e.fen;
+}
+async function eStart(e, sameFen) {
+  E.e = e; E.over = true; E.tok++; const tok = E.tok;
   $('eHome').classList.add('hidden'); $('eTrain').classList.remove('hidden'); $('eNext').classList.add('hidden');
   $('eName').textContent = e.name; $('eLesson').textContent = e.lesson;
   $('eGoal').textContent = e.goal === 'mate' ? `Mate within ${e.limit} moves` : e.goal === 'promote' ? 'Goal: promote' : `Goal: draw (${e.limit} moves)`;
-  board.set({ fen: e.fen, orient: E.me, last: null, arrowList: [], marks: {}, onMove: mv => eUser(mv), movable: E.me });
   setNav({ flip: () => board.set({ orient: board.orient === 'w' ? 'b' : 'w' }) });
-  eCoach(`Your move. ${e.goal === 'mate' ? 'Remember the plan above.' : ''}`);
+  E.moves = 0; E.hist = []; E.wrong = 0; E.e = e;
+  $('eCoach').innerHTML = '<span class="note">Setting up a new position…</span>'; board.set({ movable: null, arrowList: [], marks: {} });
+  const fen = sameFen || await ePosition(e); if (tok !== E.tok) return;
+  E.start = fen; E.fen = fen; E.over = false; E.me = fen.split(' ')[1]; E.reps = { [C.posKey(fen)]: 1 };
+  board.set({ fen, orient: E.me, last: null, arrowList: [], marks: {}, onMove: mv => eUser(mv), movable: E.me });
+  eCoach(`New position — same idea. Your move as ${sideName(E.me)}.`); ePre();
 }
+function ePre() { E.pre = E.pre || {}; if (!E.pre[E.fen]) E.pre[E.fen] = eng.search(E.fen, { depth: 15 }); return E.pre[E.fen]; }
 function eCoach(t) { $('eCoach').innerHTML = `<span class="note">Moves: ${E.moves}${E.e.goal !== 'promote' ? '/' + E.e.limit : ''}</span><br>` + t; }
-function ePush(r) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); C.moveSound(r, r.fen.split(' ')[1] === E.me); }
+function ePush(r, quiet) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); if (!quiet) C.moveSound(r, r.fen.split(' ')[1] === E.me); }
 function eFinish(ok, msg) {
   E.over = true; board.set({ movable: null }); eCoach(msg); C.sound(ok ? 'lpass' : 'lfail');
   if (ok) { const s = eg[E.e.id] || {}; s.done = true; if (E.e.goal === 'mate') s.best = s.best ? Math.min(s.best, E.moves) : E.moves; eg[E.e.id] = s; store.set('eg', eg); }
@@ -926,9 +962,31 @@ function eCheck(after, byMe) {
   if (s || E.reps[C.posKey(after)] >= 3) { const why = s === 'stale' ? 'Stalemate' : s === 'draw' ? 'Draw (not enough material)' : 'Draw by repetition'; return eFinish(goal === 'draw', goal === 'draw' ? `<span class="k">${why} — you held it!</span>` : `${why}. That’s a draw — the win slipped away. Restart and try again.`), true; }
   return false;
 }
-function eUser(mv) {
-  if (E.over) return; const r = C.applyMove(E.fen, mv); if (!r) return;
-  E.moves++; ePush(r); E.hist.push(r);
+async function eUser(mv, trusted) {
+  if (E.over || E.checking) return; const fen = E.fen, r = C.applyMove(fen, mv); if (!r) return;
+  if (!trusted) {
+    // is this move a mistake? (throws away the win, or walks into a loss)
+    E.checking = true; board.set({ fen: r.fen, last: [r.from, r.to], movable: null }); C.moveSound(r); $('eCoach').innerHTML += '<br><span class="note">Checking…</span>';
+    let pre = await ePre(); if (pre.cancelled || !pre.lines.length) { delete E.pre[fen]; pre = await ePre(); }
+    const before = sideScore(pre.lines, E.me, fen), st = C.stateOf(r.fen);
+    let after = null; if (!st) { const post = await eng.search(r.fen, { depth: 15 }); after = sideScore(post.lines, E.me, r.fen); }
+    E.checking = false; if (E.fen !== fen || E.over) return;
+    const goalWin = E.e.goal !== 'draw';
+    let bad = '';
+    if (goalWin && st === 'stale') bad = 'That’s stalemate — the game would end in a draw! Always leave the enemy king a legal move until you can mate.';
+    else if (goalWin && st === 'draw') bad = 'That leaves too little material to win.';
+    else if (goalWin && winning(before) && !st && !winning(after)) bad = 'That move throws away the win — after it, the defender can hold.';
+    else if (!goalWin && before && !losing(before) && !st && losing(after)) bad = `That move loses — after it, ${sideName(E.me === 'w' ? 'b' : 'w')} can force a win.`;
+    if (bad) {
+      E.wrong++; C.sound('bad'); board.set({ fen, last: E.hist.length ? [E.hist[E.hist.length - 1].from, E.hist[E.hist.length - 1].to] : null, movable: E.me }); board.flash(r.to, 'bad', 900);
+      let tip = ` <span class="k">${esc(r.san)}</span> is the wrong move. ` + bad;
+      if (E.wrong >= 2 && pre.best) { const m = C.uciMove(fen, pre.best); if (m) { board.arrows([{ from: m.from, to: m.to, color: '#3a7bd5', w: 16, op: .8 }]); tip += ' The blue arrow shows a move that works.'; } }
+      else tip += ' Try another move.';
+      eCoach(tip); return;
+    }
+    E.wrong = 0;
+  }
+  E.moves++; ePush(r, !trusted); E.hist.push(r);
   if (eCheck(r.fen, true)) return;
   if (E.e.goal === 'mate' && E.moves >= E.e.limit) return eFinish(false, `Out of moves (${E.e.limit}). Restart and use the plan in the lesson.`);
   if (E.e.goal === 'draw' && E.moves >= E.e.limit && !hasPiece(r.fen, E.me === 'w' ? 'q' : 'Q')) return eFinish(true, `<span class="k">You held the draw for ${E.e.limit} moves!</span>`);
@@ -943,12 +1001,13 @@ async function eOpp() {
   if (E.e.goal === 'promote' && hasPiece(res.fen, myQ)) return eFinish(true, `<span class="k">Promoted and kept the queen — that’s the win!</span>`);
   if (E.e.goal === 'promote' && !hasPiece(res.fen, E.me === 'w' ? 'P' : 'p') && !hasPiece(res.fen, myQ)) return eFinish(false, 'The pawn is gone — that’s a draw. Restart and try again.');
   if (E.e.goal === 'draw' && hasPiece(res.fen, theirQ)) return eFinish(false, 'White got a new queen. Restart and stay in front of the pawn.');
-  board.set({ movable: E.me }); eCoach(C.inCheck(res.fen) ? 'Check! Your move.' : 'Your move.');
+  board.set({ movable: E.me }); eCoach(C.inCheck(res.fen) ? 'Check! Your move.' : 'Your move.'); ePre();
 }
-$('eRestart').onclick = () => eStart(E.e);
+$('eRestart').onclick = () => eStart(E.e, E.start);
+$('eNewPos').onclick = () => eStart(E.e);
 $('eNext').onclick = () => { const n = D.ENDGAMES[D.ENDGAMES.indexOf(E.e) + 1]; if (n) eStart(n); };
 $('eHint').onclick = async () => { if (E.over || E.fen.split(' ')[1] !== E.me) return; const fen = E.fen; const r = await eng.search(fen, { depth: 18 }); if (E.fen !== fen || !r.best) return; const m = C.uciMove(fen, r.best); if (m) board.arrows([{ from: m.from, to: m.to, color: '#3a7bd5', w: 16, op: .8 }]); };
-$('eShow').onclick = async () => { if (E.over || E.fen.split(' ')[1] !== E.me) return; const fen = E.fen; const r = await eng.search(fen, { depth: 18 }); if (E.fen !== fen || !r.best) return; const m = C.uciMove(fen, r.best); if (m) eUser(m); };
+$('eShow').onclick = async () => { if (E.over || E.fen.split(' ')[1] !== E.me) return; const fen = E.fen; const r = await eng.search(fen, { depth: 18 }); if (E.fen !== fen || !r.best) return; const m = C.uciMove(fen, r.best); if (m) eUser(m, true); };
 
 /* ======================================================================
    NOTATION
