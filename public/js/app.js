@@ -1160,6 +1160,21 @@ $('kRetry').onclick = () => {
 };
 $('kCont').onclick = () => { K.waiting = false; $('kRetry').classList.add('hidden'); $('kCont').classList.add('hidden'); board.arrows([]); kNext(); };
 $('kHint').onclick = async () => { if (!K.on || K.over || K.waiting || kFen().split(' ')[1] !== K.me) return; const fen = kFen(), pre = await kAnalyse(fen); const m = pre.best && C.uciMove(fen, pre.best); if (m && kFen() === fen) { board.marks = { [m.from]: 'hint' }; board.render(); $('kCoach').innerHTML = 'Hint: the highlighted piece has the best move.'; } };
+$('kBest').onclick = async () => {
+  if (!K.on || !K.line.length) return;
+  // after a flagged move: explain what you should have played; otherwise: the best move in the current position
+  const afterMine = K.waiting && K.line.length > 1, fen = afterMine ? K.line[K.line.length - 2].fen : kFen();
+  if (!afterMine && (K.over || fen.split(' ')[1] !== K.me)) return;
+  $('kBest').disabled = true; const prevHtml = $('kCoach').innerHTML;
+  let pre = await kAnalyse(fen); if (pre.cancelled || !pre.lines.length) { delete K.pre[fen]; pre = await kAnalyse(fen); }
+  $('kBest').disabled = false; const l0 = pre.lines[0]; if (!l0) return;
+  const m = C.uciMove(fen, l0.pv[0]); if (!m) return;
+  board.arrows([{ from: m.from, to: m.castle ? m.kdest : m.to, color: '#2f9e55', w: 16, op: .85 }]);
+  if (!afterMine) { K.used = (K.used || 0) + 1; }
+  const why = C.explainBest(fen, l0.pv, { cp: l0.cp, mate: l0.mate });
+  const alt = pre.lines[1] ? ` <span class="note">Second choice: ${esc(sanOf(fen, pre.lines[1].pv[0]))} (${C.fmtScore(C.whitePov(pre.lines[1], fen))}).</span>` : '';
+  $('kCoach').innerHTML = (afterMine ? prevHtml.replace(/<div class="why best">[\s\S]*?<\/div>/, '') : '') + `<div class="why best"><b>Best move: ${esc(sanOf(fen, l0.pv[0]))}</b> (${C.fmtScore(C.whitePov(l0, fen))}) — ${esc(why)}${alt}</div>`;
+};
 $('kResign').onclick = () => { if (K.on && !K.over) kEnd('You resigned.'); };
 $('kNew').onclick = () => { K.tok++; opp.stop(); K.on = false; K.over = false; K.line = []; K.marks = []; $('kSetup').classList.remove('hidden'); $('kGame').classList.add('hidden'); $('kSum').classList.add('hidden'); board.set({ fen: C.START, movable: null, last: null, badge: null, arrowList: [] }); players('', ''); $('kMoves').innerHTML = ''; };
 function kEnd(msg) {

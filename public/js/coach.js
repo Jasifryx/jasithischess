@@ -130,5 +130,44 @@ function isSacrifice(fen, uci) {
   return gave >= 2 && (!def.length || minAtk < V[m.piece]);
 }
 C.isSacrifice = isSacrifice;
+/* Explain WHY a move (usually the engine's best) is good. pv starts with the move; ev is the score from the mover's view. */
+function explainBest(fen, pv, ev) {
+  ev = ev || {}; const me = fen.split(' ')[1], opp = me === 'w' ? 'b' : 'w', out = [];
+  const b = pv && pv[0] && verbose(fen, pv[0]); if (!b) return '';
+  const m = b.m, A = b.fen;
+  if (ev.mate != null && ev.mate > 0) return `${m.san} forces checkmate in ${ev.mate}: ${lineSan(fen, pv, ev.mate * 2 - 1)}.`;
+  // material won along the main line
+  let f = fen; for (let i = 0; i < Math.min(pv.length, 6); i++) { const x = C.playUci(f, pv[i]); if (!x) break; f = x.fen; }
+  const gain = (material(f, me) - material(fen, me)) - (material(f, opp) - material(fen, opp));
+  if (m.captured && (!defenders(fen, m.to).length || V[m.captured] > V[m.piece])) out.push(`it wins the ${NAME[m.captured]} on ${m.to} for free`);
+  else if (m.captured) out.push(`it takes the ${NAME[m.captured]} on ${m.to}`);
+  const tg = targetsOf(A, m.to, opp).filter(x => V[x.t] >= 3);
+  if (tg.length >= 2) out.push(`it forks the ${tg.slice(0, 2).map(x => x.t === 'k' ? 'king' : lname(x.t, x.sq)).join(' and the ')}`);
+  if (/[+#]/.test(m.san) && tg.length < 2) out.push('it comes with check, so your opponent has no time');
+  if ('brq'.includes(m.piece)) for (const d of rays(m.piece)) {
+    const hit = walk(A, m.to, d); if (hit.length < 2) continue; const x = pieceAt(A, hit[0]), y = pieceAt(A, hit[1]); if (!x || !y || x.c !== opp || y.c !== opp) continue;
+    if (y.t === 'k' && x.t !== 'k') { out.push(`it pins the ${NAME[x.t]} on ${hit[0]} to the king`); break; }
+    if ((x.t === 'k' || V[x.t] > V[y.t]) && V[y.t] >= 3) { out.push(`it skewers the ${x.t === 'k' ? 'king' : NAME[x.t]} and the ${NAME[y.t]} behind it`); break; }
+  }
+  // did it save something? (a piece of ours that was hanging before and isn't now)
+  const hanging = fenX => Object.entries(C.bmap(fenX)).filter(([sq, ch]) => (C.isW(ch) ? 'w' : 'b') === me && 'pnbrq'.includes(ch.toLowerCase()) && attackers(fenX, sq, opp).length && !defenders(fenX, sq).length).map(([sq, ch]) => ({ sq, t: ch.toLowerCase() }));
+  const before = hanging(fen.replace(/ [wb] /, ' ' + me + ' ')), after = hanging(A);
+  const saved = before.find(h => h.sq === m.from ? !after.some(a => a.sq === m.to) : !after.some(a => a.sq === h.sq));
+  if (saved) out.push(`it rescues your ${lname(saved.t, saved.sq)}, which was hanging`);
+  // the threat behind a quiet move: our follow-up in the main line
+  if (!m.captured && pv[2]) { const vn = pv[1] && C.playUci(A, pv[1]) && verbose(C.playUci(A, pv[1]).fen, pv[2]); if (vn && (vn.m.captured || /[+#]/.test(vn.m.san)) && !out.length) out.push(`it sets up ${vn.m.san} next`); }
+  if (gain >= 2 && !out.some(x => x.includes('wins'))) out.push(`the line wins material (about +${gain})`);
+  if (!out.length) {
+    if (m.san.startsWith('O-O')) out.push('it gets your king safe and brings a rook toward the centre');
+    else if ('nb'.includes(m.piece) && (m.from[1] === '1' || m.from[1] === '8')) out.push('it develops a piece toward the centre');
+    else if (m.piece === 'p' && ['d4', 'e4', 'd5', 'e5', 'c4', 'c5'].includes(m.to)) out.push('it claims space in the centre');
+    else if (m.piece === 'r' && !C.bmap(A)[m.to[0] + (me === 'w' ? '7' : '2')]) out.push('it puts the rook on a more active file');
+    else out.push('it improves your position without giving anything away');
+  }
+  const txt = out.slice(0, 3).join(', and ');
+  return `${m.san} is best because ${txt}. Main line: ${lineSan(fen, pv, 7)}.`;
+}
+C.explainBest = explainBest;
+
 C.explain = explain; C.THEME_INFO = THEME_INFO; C.phaseOf = phaseOf;
 })();
