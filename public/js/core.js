@@ -159,10 +159,23 @@ function knock(t, o) {
   }
 }
 function tone(t, f, len, g, type) { const a = actx, o = a.createOscillator(), gg = a.createGain(); o.type = type || 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + 0.01); gg.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(gg).connect(a.destination); o.start(t); o.stop(t + len + 0.05); }
+const SND = {}, SND_FILES = { move: 'move-self', opp: 'move-opponent', cap: 'capture', castle: 'castle', check: 'move-check', promo: 'promote', premove: 'premove', illegal: 'illegal', start: 'game-start', end: 'game-end', win: 'game-win', lose: 'game-lose', draw: 'game-draw', good: 'correct', bad: 'incorrect', pcorrect: 'puzzle-correct', pwrong: 'puzzle-wrong', lpass: 'lesson-pass', lfail: 'lesson-fail', notify: 'notify', tick: 'click', ten: 'tenseconds' };
+let sndLoad = null;
+function loadSounds() {
+  if (sndLoad) return sndLoad;
+  sndLoad = (async () => { ac(); for (const [k, f] of Object.entries(SND_FILES)) { try { const r = await fetch('sounds/' + f + '.mp3'); if (!r.ok) continue; SND[k] = await actx.decodeAudioData(await r.arrayBuffer()); } catch (e) {} } })();
+  return sndLoad;
+}
+document.addEventListener('pointerdown', () => { try { loadSounds(); } catch (e) {} }, { once: true });
+function playBuf(k) { const b = SND[k]; if (!b) return false; const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = b; g.gain.value = 0.9; src.connect(g).connect(actx.destination); src.start(); return true; }
+const FALLBACK = { opp: 'move', win: 'end', lose: 'end', draw: 'end', pcorrect: 'good', pwrong: 'bad', lpass: 'good', lfail: 'bad', premove: 'tick', illegal: 'bad', start: 'tick', notify: 'tick', ten: 'tick' };
 function sound(kind) {
   if (!store.get('sound', true)) return;
   try {
-    ac(); const t = actx.currentTime + 0.005;
+    ac(); loadSounds(); if (playBuf(kind)) return;
+    if (sndLoad && Object.keys(SND).length) return; // files loaded but this one missing: stay quiet
+    kind = FALLBACK[kind] || kind;
+    const t = actx.currentTime + 0.005;
     if (kind === 'move') knock(t, { click: 2100, body: 185, gain: 0.85 });
     else if (kind === 'cap') { knock(t, { click: 3000, body: 230, gain: 1, clickGain: 1, bodyLen: 0.09 }); knock(t + 0.028, { click: 2600, body: 210, gain: 0.45, bodyLen: 0.07 }); }
     else if (kind === 'castle') { knock(t, { click: 2100, body: 180, gain: 0.8 }); knock(t + 0.11, { click: 2300, body: 200, gain: 0.75 }); }
@@ -174,7 +187,7 @@ function sound(kind) {
     else if (kind === 'tick') knock(t, { click: 3200, body: 400, gain: 0.25, bodyLen: 0.04 });
   } catch (e) {}
 }
-function moveSound(r) { if (!r) return; const s = r.san || ''; sound(s.includes('#') || s.includes('+') ? 'check' : s.startsWith('O-O') ? 'castle' : s.includes('=') ? 'promo' : r.captured ? 'cap' : 'move'); }
+function moveSound(r, opp) { if (!r) return; const s = r.san || ''; sound(s.includes('#') || s.includes('+') ? 'check' : s.startsWith('O-O') ? 'castle' : s.includes('=') ? 'promo' : r.captured ? 'cap' : opp ? 'opp' : 'move'); }
 
 /* ---------------- material ---------------- */
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 }, START_N = { p: 8, n: 2, b: 2, r: 2, q: 1 };
@@ -189,7 +202,8 @@ function materialInfo(fen) {
 function materialHtml(fen, color) {
   const m = materialInfo(fen)[color], vic = color === 'w' ? 'b' : 'w';
   if (!m.took.length && !m.plus) return '';
-  return `<span class="mat">${m.took.map(t => `<i class="pc ${vic}${t}"></i>`).join('')}${m.plus ? `<b>+${m.plus}</b>` : ''}</span>`;
+  const groups = []; for (const t of ['q', 'r', 'b', 'n', 'p']) { const n = m.took.filter(x => x === t).length; if (n) groups.push(`<span class="mg">${Array(n).fill(`<i class="pc ${vic}${t}"></i>`).join('')}</span>`); }
+  return `<span class="mat">${groups.join('')}${m.plus ? `<b class="plus">+${m.plus}</b>` : ''}</span>`;
 }
 
 /* ---------------- board widget ---------------- */
@@ -197,15 +211,15 @@ class Board {
   constructor(el, ghost) {
     this.el = el; this.ghost = ghost; this.fen = START; this.orient = 'w'; this.movable = null; this.last = null;
     this.sel = null; this.targets = []; this.marks = {}; this.arrowList = []; this.coords = true; this.onMove = null; this.onSquare = null;
-    this.editing = null; this.drag = null;
+    this.editing = null; this.drag = null; this.uMarks = {}; this.uArrows = []; this.rd = null;
     el.addEventListener('pointerdown', e => this.down(e));
     el.addEventListener('pointermove', e => this.moveP(e));
     el.addEventListener('pointerup', e => this.up(e)); el.addEventListener('pointercancel', e => this.up(e));
-    el.addEventListener('contextmenu', e => { e.preventDefault(); this.cancelDrag(); });
+    el.addEventListener('contextmenu', e => { e.preventDefault(); if (this.drag) this.cancelDrag(); });
     window.addEventListener('mousedown', e => { if (e.button === 2 && this.drag) { e.preventDefault(); this.cancelDrag(); } }, true);
     this.render();
   }
-  set(o) { Object.assign(this, o); if ('fen' in o || 'movable' in o) { this.sel = null; this.targets = []; } this.render(); }
+  set(o) { if ('fen' in o && o.fen !== this.fen) { this.uMarks = {}; this.uArrows = []; } Object.assign(this, o); if ('fen' in o || 'movable' in o) { this.sel = null; this.targets = []; } this.render(); }
   sqAt(r, c) { const fl = this.orient === 'b'; return FILES[fl ? 7 - c : c] + (fl ? r + 1 : 8 - r); }
   render() {
     let h = ''; const ed = this.editing; const bm = ed ? null : bmap(this.fen); let chk = null;
@@ -216,6 +230,7 @@ class Board {
       if (!ed && this.last && (sq === this.last[0] || sq === this.last[1])) cls += ' last';
       if (sq === this.sel) cls += ' sel'; if (sq === chk) cls += ' chk';
       if (this.marks[sq]) cls += ' ' + this.marks[sq];
+      if (this.uMarks[sq]) cls += ' u-' + this.uMarks[sq];
       let p = null;
       if (ed) { const e = ed[sq]; if (e) p = { color: e[0], type: e[1] }; } else { const ch = bm[sq]; if (ch) p = { color: isW(ch) ? 'w' : 'b', type: ch.toLowerCase() }; }
       if (this.targets.includes(sq)) cls += ' tg' + (p ? ' cap' : '');
@@ -232,17 +247,27 @@ class Board {
   arrows(list) { this.arrowList = list || []; this.drawArrows(); }
   drawArrows() {
     const s = this.el.querySelector('.arrows'); if (!s) return;
-    s.innerHTML = this.arrowList.map(a => {
+    const UC = { o: '#ffaa00', g: '#15781b', b: '#2d7fd3', y: '#e6c229' };
+    const knight = (a) => { const [x1, y1] = this.center(a.from), [x2, y2] = this.center(a.to); const dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1); return (dx === 100 && dy === 200) || (dx === 200 && dy === 100); };
+    const lArrow = (a, col, w, op) => { const [x1, y1] = this.center(a.from), [x2, y2] = this.center(a.to); const [mx, my] = Math.abs(x2 - x1) > Math.abs(y2 - y1) ? [x2, y1] : [x1, y2];
+      const dx = x2 - mx, dy = y2 - my, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, hl = w * 2.6, ex = x2 - ux * hl, ey = y2 - uy * hl, px = -uy, py = ux;
+      const sx = x1 + Math.sign(mx - x1) * 18, sy = y1 + Math.sign(my - y1) * 18;
+      return `<g opacity="${op}" fill="${col}" stroke="${col}"><polyline points="${sx},${sy} ${mx},${my} ${ex},${ey}" fill="none" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/><polygon points="${x2},${y2} ${ex + px * w * 1.6},${ey + py * w * 1.6} ${ex - px * w * 1.6},${ey - py * w * 1.6}" stroke="none"/></g>`; };
+    const user = this.uArrows.map(a => knight(a) ? lArrow(a, UC[a.c], 15, .8) : this.arrowSvg({ from: a.from, to: a.to, color: UC[a.c], w: 15, op: .8 })).join('');
+    s.innerHTML = this.arrowList.map(a => knight(a) && a.from !== a.to ? lArrow(a, a.color || '#2f9e55', a.w || 16, a.op || .8) : this.arrowSvg(a)).join('') + user;
+  }
+  arrowSvg(a) { {
       const [x1, y1] = this.center(a.from), [x2, y2] = this.center(a.to); const w = a.w || 16, op = a.op || 0.8, col = a.color || '#2f9e55';
       const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, hl = w * 2.6, ex = x2 - ux * hl, ey = y2 - uy * hl, px = -uy, py = ux;
       return `<g opacity="${op}" fill="${col}" stroke="${col}"><line x1="${x1 + ux * 18}" y1="${y1 + uy * 18}" x2="${ex}" y2="${ey}" stroke-width="${w}" stroke-linecap="round"/><polygon points="${x2},${y2} ${ex + px * w * 1.6},${ey + py * w * 1.6} ${ex - px * w * 1.6},${ey - py * w * 1.6}" stroke="none"/></g>`;
-    }).join('');
-  }
+    } }
   flash(sq, cls, ms) { this.marks[sq] = cls; this.render(); setTimeout(() => { if (this.marks[sq] === cls) { delete this.marks[sq]; this.render(); } }, ms || 700); }
   turn() { return this.fen.split(' ')[1]; }
   sqFromEvent(e) { const el = document.elementFromPoint(e.clientX, e.clientY); return el && el.closest ? el.closest('[data-sq]') : null; }
   down(e) {
     const el = e.target.closest('[data-sq]'); if (!el) return; const sq = el.dataset.sq;
+    if (e.button === 2) { if (this.drag) { this.cancelDrag(); return; } this.rd = { from: sq, c: e.shiftKey ? 'g' : (e.ctrlKey || e.metaKey) ? 'b' : e.altKey ? 'y' : 'o' }; return; }
+    if (e.button === 0 && (Object.keys(this.uMarks).length || this.uArrows.length)) { this.uMarks = {}; this.uArrows = []; this.render(); }
     if (this.onSquare) { this.onSquare(sq); return; }
     if (this.editing) { this.onEdit && this.onEdit(sq); return; }
     const pre = !this.movable && this.premoveColor && this.turn() !== this.premoveColor;
@@ -262,7 +287,7 @@ class Board {
     // also allow moving onto squares currently held by own pieces' neighbours is not needed; add pawn captures that might become possible
     if (pc && pc.type === 'p') { const f = FILES.indexOf(sq[0]), r = +sq[1] + (pc.color === 'w' ? 1 : -1); for (const df of [-1, 1]) if (f + df >= 0 && f + df < 8 && r >= 1 && r <= 8) out.add(FILES[f + df] + r); }
     return [...out]; } catch (e) { return []; } }
-  doPre(from, to) { this.sel = null; this.targets = []; for (const k in this.marks) if (this.marks[k] === 'pre') delete this.marks[k]; this.marks[from] = 'pre'; this.marks[to] = 'pre'; this.render(); if (this.onPremove) this.onPremove({ from, to }); }
+  doPre(from, to) { sound('premove'); this.sel = null; this.targets = []; for (const k in this.marks) if (this.marks[k] === 'pre') delete this.marks[k]; this.marks[from] = 'pre'; this.marks[to] = 'pre'; this.render(); if (this.onPremove) this.onPremove({ from, to }); }
   cancelDrag() { if (!this.drag && !this.sel) return; this.drag = null; this.ghost.style.display = 'none'; this.sel = null; this.targets = []; this.render(); }
   moveP(e) {
     const d = this.drag; if (!d || e.pointerId !== d.id) return;
@@ -271,6 +296,12 @@ class Board {
     this.ghost.style.left = e.clientX + 'px'; this.ghost.style.top = e.clientY + 'px';
   }
   up(e) {
+    if (e.button === 2 && this.rd) {
+      const el = this.sqFromEvent(e), to = el && el.dataset.sq, r = this.rd; this.rd = null; if (!to) return;
+      if (to === r.from) { const hc = { o: 'r', g: 'g', b: 'b', y: 'y' }[r.c]; if (this.uMarks[to] === hc) delete this.uMarks[to]; else this.uMarks[to] = hc; }
+      else { const i = this.uArrows.findIndex(a => a.from === r.from && a.to === to); if (i >= 0 && this.uArrows[i].c === r.c) this.uArrows.splice(i, 1); else { if (i >= 0) this.uArrows.splice(i, 1); this.uArrows.push({ from: r.from, to, c: r.c }); } }
+      this.render(); return;
+    }
     const d = this.drag; if (!d || e.pointerId !== d.id) return; this.drag = null; this.ghost.style.display = 'none';
     if (!d.moved) return; const el = this.sqFromEvent(e); const to = el && el.dataset.sq;
     if (to && to !== d.from && this.targets.includes(to)) { d.pre ? this.doPre(d.from, to) : this.tryMove(d.from, to); } else this.render();

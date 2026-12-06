@@ -378,7 +378,7 @@ function renderReviewMoves() {
 }
 $('rMoves').onclick = e => { const a = e.target.closest('a'); if (a) rGo(+a.dataset.i); };
 function rGo(i) {
-  if (!G.pos.length) return; i = Math.max(0, Math.min(G.pos.length - 1, i)); if (i === G.cur + 1 && G.moves[i - 1]) C.moveSound(G.moves[i - 1]); G.cur = i;
+  if (!G.pos.length) return; i = Math.max(0, Math.min(G.pos.length - 1, i)); if (i === G.cur + 1 && G.moves[i - 1]) C.moveSound(G.moves[i - 1], G.pos[i - 1].split(' ')[1] !== G.g.userColor); G.cur = i;
   const mv = i ? G.moves[i - 1] : null; const arrows = [];
   const e = G.evals[i];
   if (e) setBar(e.term === 'mate' ? { mate: G.pos[i].split(' ')[1] === 'w' ? -1 : 1 } : e.term === 'draw' ? { cp: 0 } : C.whitePov(e, G.pos[i]));
@@ -577,7 +577,7 @@ async function zLoad() {
   $('zCoach').innerHTML = p.deck ? `In your game you played <span class="k">${esc(p.deck.playedSan)}</span>. Find something better.` : '';
   $('zThemes').innerHTML = p.themes.length ? `<a href="#" id="zShowThemes">Show themes</a>` : '';
   board.set({ orient: me, marks: {}, arrowList: [] });
-  if (p.setup) { board.set({ fen: p.setup.fen, last: null, movable: null }); await C.sleep(Z.src === 'storm' ? 250 : 500); if (tok !== Z.tok) return; board.set({ fen: p.fen, last: [p.setup.mv.from, p.setup.mv.to] }); C.moveSound(p.setup.mv); }
+  if (p.setup) { board.set({ fen: p.setup.fen, last: null, movable: null }); await C.sleep(Z.src === 'storm' ? 250 : 500); if (tok !== Z.tok) return; board.set({ fen: p.fen, last: [p.setup.mv.from, p.setup.mv.to] }); C.moveSound(p.setup.mv, true); }
   else board.set({ fen: p.fen, last: null });
   Z.fen = p.fen; board.set({ movable: me });
   if (Z.src === 'lichess') fetchLiPuzzle().then(n => { if (Z.src === 'lichess') Z.next = n; }).catch(() => {});
@@ -599,7 +599,7 @@ async function zMove(mv) {
   zWrong(r);
 }
 function zWrong(r) {
-  C.sound('bad'); board.flash(r.to, 'bad', 800);
+  C.sound('pwrong'); board.flash(r.to, 'bad', 800);
   if (Z.src === 'storm') { S.end -= 10000; S.combo = 0; Z.done = true; stormPills(); $('zCoach').innerHTML = '−10 seconds'; setTimeout(() => { if (S.on) zLoad(); }, 450); return; }
   if (!Z.failed) { Z.failed = true; zRate(false); pz.streak = 0; store.set('pz', pz); zStats(); }
   $('zCoach').innerHTML = `<span class="k">${esc(r.san)}</span> isn’t it. Try again, or show the solution.`;
@@ -608,8 +608,8 @@ function zWrong(r) {
 async function zReply() {
   const p = Z.p, u = p.moves[Z.step]; await C.sleep(350); if (Z.p !== p) return;
   const r = C.playUci(Z.fen, u); if (!r) return zSolved();
-  Z.fen = r.fen; Z.step++; board.set({ fen: r.fen, last: [r.from, r.to], movable: Z.step >= p.moves.length ? null : r.fen.split(' ')[1] }); C.moveSound(r);
-  $('zCoach').innerHTML = 'Good. Keep going…'; C.sound('good');
+  Z.fen = r.fen; Z.step++; board.set({ fen: r.fen, last: [r.from, r.to], movable: Z.step >= p.moves.length ? null : r.fen.split(' ')[1] }); C.moveSound(r, true);
+  $('zCoach').innerHTML = 'Good. Keep going…';
   if (Z.step >= p.moves.length) zSolved();
 }
 function zRate(win) {
@@ -619,11 +619,11 @@ function zRate(win) {
 }
 function zSolved(alt) {
   const p = Z.p; Z.done = true; board.set({ movable: null });
-  if (Z.src === 'storm') { if (!S.on) return; S.score++; S.combo++; C.sound('good'); stormPills(); $('zCoach').innerHTML = S.combo >= 3 ? `${S.combo} in a row!` : '✓'; setTimeout(() => { if (S.on) zLoad(); }, 250); return; }
+  if (Z.src === 'storm') { if (!S.on) return; S.score++; S.combo++; C.sound('pcorrect'); stormPills(); $('zCoach').innerHTML = S.combo >= 3 ? `${S.combo} in a row!` : '✓'; setTimeout(() => { if (S.on) zLoad(); }, 250); return; }
   const clean = !Z.failed && !Z.hinted;
-  if (clean && Z.lesson && p.src === 'lichess') { const t = tac[Z.lesson] || { n: 0 }; t.n++; tac[Z.lesson] = t; store.set('tac', tac); }
+  if (clean && Z.lesson && p.src === 'lichess') { const t = tac[Z.lesson] || { n: 0 }; t.n++; tac[Z.lesson] = t; store.set('tac', tac); if (t.n === 5) setTimeout(() => { C.sound('lpass'); toast('Lesson complete!'); }, 400); }
   if (Z.lesson) { const L = D.TACTICS.find(x => x.id === Z.lesson), n = (tac[Z.lesson] || {}).n || 0; $('zPRating').textContent = `${L ? L.name : 'Lesson'}: ${Math.min(n, 5)}/5` + (n >= 5 ? ' ✓' : ''); }
-  if (clean) { zRate(true); pz.solved++; pz.streak++; pz.best = Math.max(pz.best, pz.streak); C.sound('good'); board.flash(board.last ? board.last[1] : 'e4', 'good', 900); }
+  if (clean) { zRate(true); pz.solved++; pz.streak++; pz.best = Math.max(pz.best, pz.streak); C.sound('pcorrect'); board.flash(board.last ? board.last[1] : 'e4', 'good', 900); }
   else pz.streak = 0;
   pz.hist.push({ ok: clean, r: p.rating || '' }); pz.hist = pz.hist.slice(-50);
   if (p.src === 'starter' && clean && !pz.starterDone.includes(p.id)) pz.starterDone.push(p.id);
@@ -663,7 +663,7 @@ function stormPills() {
 function stormStart() {
   S.on = true; S.score = 0; S.combo = 0; S.queue = []; S.n = 0; S.offline = false; S.end = Date.now() + 180000;
   clearInterval(S.timer); S.timer = setInterval(() => { stormPills(); if (S.on && Date.now() >= S.end) stormEnd(); }, 200);
-  stormFill(); zLoad();
+  C.sound('start'); stormFill(); zLoad();
 }
 function stormEnd(msg) {
   if (!S.on) return; S.on = false; clearInterval(S.timer); Z.tok++; board.set({ movable: null });
@@ -708,7 +708,7 @@ $('pGo').onclick = () => {
   const start = P.v960 ? C.rand960() : C.START; P.line = [{ fen: start }]; P.on = true; P.over = false; P.result = ''; P.hints = 0; P.undos = 0; P.reps = { [C.posKey(start)]: 1 };
   const tc = $('pTc').value; P.clock = tc === '0' ? null : { w: +tc.split('+')[0] * 1000, b: +tc.split('+')[0] * 1000, inc: +tc.split('+')[1] * 1000, last: Date.now() };
   $('pSetup').classList.add('hidden'); $('pGame').classList.remove('hidden'); $('pReview').classList.add('hidden');
-  board.set({ orient: P.me }); P.savedId = null; pRender(); pClock(); pMaybeEngine();
+  board.set({ orient: P.me }); P.savedId = null; C.sound('start'); pRender(); pClock(); pMaybeEngine();
 };
 function pFen() { return P.line[P.line.length - 1].fen; }
 function pView(i) {
@@ -749,7 +749,7 @@ $('pMoves').onclick = e => { const a = e.target.closest('a[data-i]'); if (a) pVi
 function pPush(r) {
   P.view = null;
   if (P.clock) { const t = pFen().split(' ')[1]; const now = Date.now(); P.clock[t] -= now - P.clock.last; P.clock[t] += P.clock.inc; P.clock.last = now; }
-  P.line.push(r); const k = C.posKey(r.fen); P.reps[k] = (P.reps[k] || 0) + 1; C.moveSound(r); pRender();
+  P.line.push(r); const k = C.posKey(r.fen); P.reps[k] = (P.reps[k] || 0) + 1; C.moveSound(r, r.fen.split(' ')[1] === P.me); pRender();
   const s = C.stateOf(r.fen); const mover = r.fen.split(' ')[1] === 'w' ? 'b' : 'w';
   if (s === 'mate') return pEnd(mover === P.me ? 'win' : 'loss', 'by checkmate'), true;
   if (s) return pEnd('draw', s === 'stale' ? 'by stalemate' : 'by rule'), true;
@@ -776,7 +776,7 @@ async function pMaybeEngine() {
 function pEnd(res, how) {
   P.pre = null; P.over = true; P.result = res; clearInterval(P.timer); opp.stop(); P.tok++;
   $('pStatus').textContent = res === 'win' ? `You won ${how}!` : res === 'loss' ? `You lost ${how}.` : `Draw ${how}.`;
-  $('pSub').textContent = 'Review the game to see the key moments.'; $('pReview').classList.remove('hidden'); C.sound('end'); pRender();
+  $('pSub').textContent = 'Review the game to see the key moments.'; $('pReview').classList.remove('hidden'); C.sound(res === 'win' ? 'win' : res === 'loss' ? 'lose' : 'draw'); pRender();
   const resStr = res === 'draw' ? '1/2-1/2' : ((res === 'win') === (P.me === 'w') ? '1-0' : '0-1');
   const L = LV[P.lvl]; const pgn = C.toPgn(P.line[0].fen, P.line.slice(1), { White: P.me === 'w' ? 'You' : 'Stockfish 19 L' + P.lvl, Black: P.me === 'b' ? 'You' : 'Stockfish 19 L' + P.lvl, Result: resStr, Variant: P.v960 ? 'Chess960' : 'Standard' });
   if (P.line.length > 2) { P.savedId = 'local:' + Date.now(); mergeGames([{ id: P.savedId, src: 'local', pgn, white: P.me === 'w' ? 'You' : 'Stockfish L' + P.lvl, black: P.me === 'b' ? 'You' : 'Stockfish L' + P.lvl, wElo: P.me === 'w' ? '' : L.e, bElo: P.me === 'b' ? '' : L.e, result: resStr, date: Date.now(), tc: 'vs engine', opening: '', userColor: P.me }]); }
@@ -861,7 +861,7 @@ $('oToDrill').onclick = () => oTrain(O.L, 'drill');
 function oDrillRender() { const m = O.idx ? O.mv[O.idx - 1] : null; board.set({ fen: O.fens[O.idx], last: m ? [m.from, m.to] : null, movable: O.idx < O.mv.length && O.fens[O.idx].split(' ')[1] === O.L.side ? O.L.side : null }); $('oTMoves').innerHTML = oMovesHtml(O.idx, false); }
 async function oAuto() {
   const tok = O.tok;
-  while (O.idx < O.mv.length && O.fens[O.idx].split(' ')[1] !== O.L.side) { await C.sleep(450); if (tok !== O.tok) return; const n = O.L.notes[O.idx + 1]; O.idx++; C.moveSound(O.mv[O.idx - 1]); oDrillRender(); if (n) $('oTCoach').innerHTML = `<span class="k">${esc(O.mv[O.idx - 1].san)}</span> — ${esc(n)}`; }
+  while (O.idx < O.mv.length && O.fens[O.idx].split(' ')[1] !== O.L.side) { await C.sleep(450); if (tok !== O.tok) return; const n = O.L.notes[O.idx + 1]; O.idx++; C.moveSound(O.mv[O.idx - 1], true); oDrillRender(); if (n) $('oTCoach').innerHTML = `<span class="k">${esc(O.mv[O.idx - 1].san)}</span> — ${esc(n)}`; }
   if (O.idx >= O.mv.length) oDrillDone();
 }
 function oMove(mv) {
@@ -912,9 +912,9 @@ function eStart(e) {
   eCoach(`Your move. ${e.goal === 'mate' ? 'Remember the plan above.' : ''}`);
 }
 function eCoach(t) { $('eCoach').innerHTML = `<span class="note">Moves: ${E.moves}${E.e.goal !== 'promote' ? '/' + E.e.limit : ''}</span><br>` + t; }
-function ePush(r) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); C.moveSound(r); }
+function ePush(r) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); C.moveSound(r, r.fen.split(' ')[1] === E.me); }
 function eFinish(ok, msg) {
-  E.over = true; board.set({ movable: null }); eCoach(msg); C.sound(ok ? 'good' : 'bad');
+  E.over = true; board.set({ movable: null }); eCoach(msg); C.sound(ok ? 'lpass' : 'lfail');
   if (ok) { const s = eg[E.e.id] || {}; s.done = true; if (E.e.goal === 'mate') s.best = s.best ? Math.min(s.best, E.moves) : E.moves; eg[E.e.id] = s; store.set('eg', eg); }
   const nxt = D.ENDGAMES[D.ENDGAMES.indexOf(E.e) + 1]; $('eNext').classList.toggle('hidden', !(ok && nxt));
 }
@@ -1059,7 +1059,7 @@ $('kGo').onclick = () => {
   K.lvl = +$('kLvl').value; store.set('klvl', K.lvl); K.me = $('kCol').value === 'r' ? (Math.random() < .5 ? 'w' : 'b') : $('kCol').value;
   K.line = [{ fen: C.START }]; K.marks = [null]; K.on = true; K.over = false; K.waiting = false; K.view = null; K.pre = {}; K.reps = { [C.posKey(C.START)]: 1 }; K.savedId = null; K.tok++;
   $('kSetup').classList.add('hidden'); $('kGame').classList.remove('hidden'); $('kSum').classList.add('hidden'); $('kReview').classList.add('hidden');
-  board.set({ orient: K.me, badge: null }); setBar({ cp: 20 }); kLabel(null, 'Your move', K.me === 'w' ? 'You have White. Make your first move.' : 'You have Black. Stockfish moves first.'); kRender(); kNext();
+  board.set({ orient: K.me, badge: null }); C.sound('start'); setBar({ cp: 20 }); kLabel(null, 'Your move', K.me === 'w' ? 'You have White. Make your first move.' : 'You have Black. Stockfish moves first.'); kRender(); kNext();
 };
 function kLabel(cls, title, html) { $('kLabel').innerHTML = (cls ? `<span class="badge b-${cls}">${KL[cls][1]}</span>` : '') + esc(title); $('kCoach').innerHTML = html || ''; }
 function kView(i) { if (!K.line.length) return; if (i != null && i >= K.line.length - 1) i = null; if (i != null && i < 0) i = 0; const prev = K.view == null ? K.line.length - 1 : K.view, now = i == null ? K.line.length - 1 : i; if (now === prev + 1) C.moveSound(K.line[now]); K.view = i; kRender(); }
@@ -1100,7 +1100,7 @@ async function kEngine() {
   kPush(r, null); if (!K.over) kNext();
 }
 function kPush(r, mark) {
-  K.view = null; K.line.push(r); K.marks.push(mark); const k = C.posKey(r.fen); K.reps[k] = (K.reps[k] || 0) + 1; C.moveSound(r); kRender();
+  K.view = null; K.line.push(r); K.marks.push(mark); const k = C.posKey(r.fen); K.reps[k] = (K.reps[k] || 0) + 1; C.moveSound(r, r.fen.split(' ')[1] === K.me); kRender();
   const st = C.stateOf(r.fen), mover = r.fen.split(' ')[1] === 'w' ? 'b' : 'w';
   if (st === 'mate') return kEnd(mover === K.me ? 'You won by checkmate!' : 'You lost — checkmate.');
   if (st || K.reps[k] >= 3) return kEnd('Draw.');
@@ -1113,7 +1113,7 @@ async function kUser(mv) {
   const res = await kClassify(fen, r, ply); if (!K.on || K.line[ply] !== r) return;
   K.marks[ply] = res; kRender();
   kLabel(res.c, `${r.san} — ${KL[res.c][0]}`, res.text); if (res.ws) setBar(res.ws);
-  if (['good', 'excellent', 'best', 'great', 'brilliant', 'book'].includes(res.c)) C.sound(res.c === 'brilliant' || res.c === 'great' ? 'good' : 'tick');
+  if (res.c === 'brilliant' || res.c === 'great') C.sound('good'); else if (['blun', 'mist', 'miss'].includes(res.c)) C.sound('bad');
   const bad = ['inacc', 'mist', 'miss', 'blun'].includes(res.c);
   if (bad && res.best) { const m = C.uciMove(fen, res.best); if (m) board.arrows([{ from: m.from, to: m.castle ? m.kdest : m.to, color: '#2f9e55', w: 15, op: .75 }]); }
   if (bad && $('kPause').checked) { $('kRetry').classList.remove('hidden'); $('kCont').classList.remove('hidden'); return; }
@@ -1164,7 +1164,7 @@ $('kResign').onclick = () => { if (K.on && !K.over) kEnd('You resigned.'); };
 $('kNew').onclick = () => { K.tok++; opp.stop(); K.on = false; K.over = false; K.line = []; K.marks = []; $('kSetup').classList.remove('hidden'); $('kGame').classList.add('hidden'); $('kSum').classList.add('hidden'); board.set({ fen: C.START, movable: null, last: null, badge: null, arrowList: [] }); players('', ''); $('kMoves').innerHTML = ''; };
 function kEnd(msg) {
   K.over = true; K.waiting = false; K.tok++; opp.stop(); $('kRetry').classList.add('hidden'); $('kCont').classList.add('hidden');
-  kLabel(null, msg, 'Here’s how your moves rated. Review the game for the full breakdown.'); C.sound('end'); kRender(); kSummary();
+  kLabel(null, msg, 'Here’s how your moves rated. Review the game for the full breakdown.'); C.sound(/won/.test(msg) ? 'win' : /Draw/.test(msg) ? 'draw' : 'lose'); kRender(); kSummary();
   const res = /won/.test(msg) ? (K.me === 'w' ? '1-0' : '0-1') : /Draw/.test(msg) ? '1/2-1/2' : (K.me === 'w' ? '0-1' : '1-0');
   if (K.line.length > 2) { K.savedId = 'coach:' + Date.now(); mergeGames([{ id: K.savedId, src: 'local', pgn: C.toPgn(C.START, K.line.slice(1), { White: K.me === 'w' ? 'You' : 'Stockfish L' + K.lvl, Black: K.me === 'b' ? 'You' : 'Stockfish L' + K.lvl, Result: res }), white: K.me === 'w' ? 'You' : 'Stockfish L' + K.lvl, black: K.me === 'b' ? 'You' : 'Stockfish L' + K.lvl, result: res, date: Date.now(), tc: 'coach game', opening: kBookName(4) || '', userColor: K.me }]); $('kReview').classList.remove('hidden'); }
 }
