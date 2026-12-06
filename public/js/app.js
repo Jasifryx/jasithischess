@@ -131,6 +131,7 @@ $('uSave').onclick = async () => {
   modes.home.enter();
 };
 $('sSound').onchange = e => store.set('sound', e.target.checked);
+$('sVol').value = Math.round(store.get('vol', 0.35) * 100); $('sVol').oninput = e => C.setVolume(+e.target.value / 100); $('sVol').onchange = () => C.sound('move');
 function applyBoard() { document.documentElement.dataset.board = store.get('boardTheme', 'walnut'); }
 applyBoard();
 $('sBoard').value = store.get('boardTheme', 'walnut'); $('sBoard').onchange = e => { store.set('boardTheme', e.target.value); applyBoard(); };

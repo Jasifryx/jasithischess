@@ -139,15 +139,16 @@ function scoreVal(sc) { return sc.mate != null ? (sc.mate > 0 ? 100000 - sc.mate
 function whitePov(sc, fen) { if (!sc) return null; const s = fen.split(' ')[1] === 'b' ? -1 : 1; return sc.mate != null ? { mate: sc.mate * s } : { cp: sc.cp * s }; }
 
 /* ---------------- sounds: synthesized wooden pieces ---------------- */
-let actx = null, noiseBuf = null;
+let actx = null, noiseBuf = null, master = null;
+function setVolume(v) { store.set('vol', v); if (master) master.gain.value = v; }
 function ac() {
-  if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); const n = actx.sampleRate * 0.25; noiseBuf = actx.createBuffer(1, n, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+  if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = store.get('vol', 0.35); master.connect(actx.destination); const n = actx.sampleRate * 0.25; noiseBuf = actx.createBuffer(1, n, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
   if (actx.state === 'suspended') actx.resume();
   return actx;
 }
 /* one "wood on wood" knock: a short filtered noise click plus a decaying body resonance */
 function knock(t, o) {
-  const a = actx, vary = 1 + (Math.random() - 0.5) * 0.08, out = a.createGain(); out.gain.value = o.gain || 1; out.connect(a.destination);
+  const a = actx, vary = 1 + (Math.random() - 0.5) * 0.08, out = a.createGain(); out.gain.value = o.gain || 1; out.connect(master);
   const src = a.createBufferSource(); src.buffer = noiseBuf;
   const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = (o.click || 2300) * vary; bp.Q.value = 1.1;
   const ng = a.createGain(); ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(o.clickGain || 0.9, t + 0.002); ng.gain.exponentialRampToValueAtTime(0.0001, t + (o.clickLen || 0.035));
@@ -158,7 +159,7 @@ function knock(t, o) {
     os.connect(og).connect(out); os.start(t); os.stop(t + 0.3);
   }
 }
-function tone(t, f, len, g, type) { const a = actx, o = a.createOscillator(), gg = a.createGain(); o.type = type || 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + 0.01); gg.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(gg).connect(a.destination); o.start(t); o.stop(t + len + 0.05); }
+function tone(t, f, len, g, type) { const a = actx, o = a.createOscillator(), gg = a.createGain(); o.type = type || 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(g, t + 0.01); gg.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(gg).connect(master); o.start(t); o.stop(t + len + 0.05); }
 const SND = {}, SND_FILES = { move: 'move-self', opp: 'move-opponent', cap: 'capture', castle: 'castle', check: 'move-check', promo: 'promote', premove: 'premove', illegal: 'illegal', start: 'game-start', end: 'game-end', win: 'game-win', lose: 'game-lose', draw: 'game-draw', good: 'correct', bad: 'incorrect', pcorrect: 'puzzle-correct', pwrong: 'puzzle-wrong', lpass: 'lesson-pass', lfail: 'lesson-fail', notify: 'notify', tick: 'click', ten: 'tenseconds' };
 let sndLoad = null;
 function loadSounds() {
@@ -167,7 +168,7 @@ function loadSounds() {
   return sndLoad;
 }
 document.addEventListener('pointerdown', () => { try { loadSounds(); } catch (e) {} }, { once: true });
-function playBuf(k) { const b = SND[k]; if (!b) return false; const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = b; g.gain.value = 0.9; src.connect(g).connect(actx.destination); src.start(); return true; }
+function playBuf(k) { const b = SND[k]; if (!b) return false; const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = b; g.gain.value = 1; src.connect(g).connect(master); src.start(); return true; }
 const FALLBACK = { opp: 'move', win: 'end', lose: 'end', draw: 'end', pcorrect: 'good', pwrong: 'bad', lpass: 'good', lfail: 'bad', premove: 'tick', illegal: 'bad', start: 'tick', notify: 'tick', ten: 'tick' };
 function sound(kind) {
   if (!store.get('sound', true)) return;
@@ -219,7 +220,7 @@ class Board {
     window.addEventListener('mousedown', e => { if (e.button === 2 && this.drag) { e.preventDefault(); this.cancelDrag(); } }, true);
     this.render();
   }
-  set(o) { if ('fen' in o && o.fen !== this.fen) { this.uMarks = {}; this.uArrows = []; } Object.assign(this, o); if ('fen' in o || 'movable' in o) { this.sel = null; this.targets = []; } this.render(); }
+  set(o) { if ('fen' in o && o.fen !== this.fen) { this.uMarks = {}; this.uArrows = []; for (const k in this.marks) if (this.marks[k] === 'hint') delete this.marks[k]; } Object.assign(this, o); if ('fen' in o || 'movable' in o) { this.sel = null; this.targets = []; } this.render(); }
   sqAt(r, c) { const fl = this.orient === 'b'; return FILES[fl ? 7 - c : c] + (fl ? r + 1 : 8 - r); }
   render() {
     let h = ''; const ed = this.editing; const bm = ed ? null : bmap(this.fen); let chk = null;
@@ -413,5 +414,5 @@ class Engine {
   }
 }
 
-window.CT = { moveSound, materialInfo, materialHtml, START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
+window.CT = { setVolume, moveSound, materialInfo, materialHtml, START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
 })();

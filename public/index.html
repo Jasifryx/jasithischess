@@ -217,7 +217,7 @@ details summary{cursor:pointer;font-weight:600}
   </div>
   <div class="card">
     <h2><span>Settings</span></h2>
-    <div class="row"><label><input type="checkbox" id="sSound" checked> Move sounds</label><label><input type="checkbox" id="sCoords" checked> Board coordinates</label></div>
+    <div class="row"><label><input type="checkbox" id="sSound" checked> Move sounds</label><label>Volume <input type="range" id="sVol" min="0" max="100" value="35" style="min-width:110px;flex:none" aria-label="Sound volume"></label><label><input type="checkbox" id="sCoords" checked> Board coordinates</label></div>
     <div class="row" style="margin-top:8px"><label>Board <select id="sBoard"><option value="walnut">Walnut</option><option value="green">Tournament green</option><option value="blue">Ice blue</option><option value="slate">Slate</option></select></label><label><input type="checkbox" id="sPremove" checked> Premoves when playing</label></div>
     <p class="note" id="engInfo" style="margin:8px 0 0"></p>
   </div>
