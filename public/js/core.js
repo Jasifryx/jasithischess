@@ -190,6 +190,19 @@ function sound(kind) {
 }
 function moveSound(r, opp) { if (!r) return; const s = r.san || ''; sound(s.includes('#') || s.includes('+') ? 'check' : s.startsWith('O-O') ? 'castle' : s.includes('=') ? 'promo' : r.captured ? 'cap' : opp ? 'opp' : 'move'); }
 
+
+/* ---------------- move-quality badges ---------------- */
+const SVG = (inner) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+const BADGE = {
+  brilliant: '!!', great: '!', inacc: '?!', mist: '?', blun: '??',
+  best: SVG('<path d="M12 2.6l2.8 6 6.5.7-4.9 4.4 1.4 6.4L12 16.8 6.2 20.1l1.4-6.4L2.7 9.3l6.5-.7z" fill="#fff"/>'),
+  excellent: SVG('<path d="M3.5 10.5h3.2v9.5H3.5zM8.6 20V10.4l4.1-6.1c.5-.7 1.9-.5 2 .6l-.6 4.3h4.6c1.2 0 2.1 1.1 1.8 2.3l-1.5 6.6c-.2 1.1-1.2 1.9-2.3 1.9z" fill="#fff"/>'),
+  good: SVG('<path d="M5 12.6l4.4 4.4L19.2 7.2" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>'),
+  book: SVG('<path d="M3.5 5.2c2.9-1 5.7-.8 8.5 1v13.4c-2.8-1.8-5.6-2-8.5-1zM20.5 5.2c-2.9-1-5.7-.8-8.5 1v13.4c2.8-1.8 5.6-2 8.5-1z" fill="#fff"/>'),
+  miss: SVG('<path d="M7 7l10 10M17 7L7 17" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>')
+};
+function badgeHtml(cls, extra) { return `<span class="badge b-${cls}${extra ? ' ' + extra : ''}"${BADGE[cls] && BADGE[cls].length <= 2 ? ` data-len="${BADGE[cls].length}"` : ''}>${BADGE[cls] || ''}</span>`; }
+
 /* ---------------- material ---------------- */
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 }, START_N = { p: 8, n: 2, b: 2, r: 2, q: 1 };
 function materialInfo(fen) {
@@ -236,7 +249,7 @@ class Board {
       if (ed) { const e = ed[sq]; if (e) p = { color: e[0], type: e[1] }; } else { const ch = bm[sq]; if (ch) p = { color: isW(ch) ? 'w' : 'b', type: ch.toLowerCase() }; }
       if (this.targets.includes(sq)) cls += ' tg' + (p ? ' cap' : '');
       let inner = p ? `<i class="pc ${p.color}${p.type}"></i>` : '';
-      if (this.badge && this.badge.sq === sq) inner += `<span class="badge b-${this.badge.cls}">${this.badge.sym}</span>`;
+      if (this.badge && this.badge.sq === sq) inner += badgeHtml(this.badge.cls);
       if (this.coords) { if (r === 7) inner += `<span class="co f">${sq[0]}</span>`; if (c === 0) inner += `<span class="co r">${sq[1]}</span>`; }
       h += `<div class="${cls}" data-sq="${sq}">${inner}</div>`;
     }
@@ -414,5 +427,5 @@ class Engine {
   }
 }
 
-window.CT = { setVolume, moveSound, materialInfo, materialHtml, START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
+window.CT = { badgeHtml, setVolume, moveSound, materialInfo, materialHtml, START, FILES, $, esc, store, sleep, today, dayNum, R, isW, bmap, placement, normCastle, legal, findMove, targetsFor, applyMove, uciMove, playUci, sanToMove, stateOf, inCheck, rightsFlags, rand960, needs960, validFen, engineSafe, posKey, splitPgns, parsePgn, toPgn, winPct, fmtScore, scoreVal, whitePov, sound, Board, Engine, ENGINE_INFO, cj };
 })();

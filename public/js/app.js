@@ -1062,19 +1062,21 @@ $('kGo').onclick = () => {
   $('kSetup').classList.add('hidden'); $('kGame').classList.remove('hidden'); $('kSum').classList.add('hidden'); $('kReview').classList.add('hidden');
   board.set({ orient: K.me, badge: null }); C.sound('start'); setBar({ cp: 20 }); kLabel(null, 'Your move', K.me === 'w' ? 'You have White. Make your first move.' : 'You have Black. Stockfish moves first.'); kRender(); kNext();
 };
-function kLabel(cls, title, html) { $('kLabel').innerHTML = (cls ? `<span class="badge b-${cls}">${KL[cls][1]}</span>` : '') + esc(title); $('kCoach').innerHTML = html || ''; }
+function kLabel(cls, title, html) { $('kLabel').innerHTML = (cls ? C.badgeHtml(cls) : '') + esc(title); $('kCoach').innerHTML = html || ''; }
 function kView(i) { if (!K.line.length) return; if (i != null && i >= K.line.length - 1) i = null; if (i != null && i < 0) i = 0; const prev = K.view == null ? K.line.length - 1 : K.view, now = i == null ? K.line.length - 1 : i; if (now === prev + 1) C.moveSound(K.line[now]); K.view = i; kRender(); }
 function kRender() {
   if (K.view != null && K.view >= K.line.length - 1) K.view = null;
   const live = K.view == null, idx = live ? K.line.length - 1 : K.view, fen = K.line[idx].fen, last = idx > 0 ? K.line[idx] : null, mk = K.marks[idx];
-  board.set({ fen, last: last ? [last.from, last.to] : null, movable: live && K.on && !K.over && !K.waiting && fen.split(' ')[1] === K.me ? K.me : null, onMove: mv => kUser(mv), badge: mk ? { sq: last.to, cls: mk.c, sym: KL[mk.c][1] } : null, arrowList: live ? board.arrowList : [] });
+  let bi = idx; if (live && !mk) { for (let j = idx; j > 0 && j >= idx - 1; j--) if (K.marks[j]) { bi = j; break; } }
+  const bm = K.marks[bi], bsq = bm && K.line[bi] ? K.line[bi].to : null;
+  board.set({ fen, last: last ? [last.from, last.to] : null, movable: live && K.on && !K.over && !K.waiting && fen.split(' ')[1] === K.me ? K.me : null, onMove: mv => kUser(mv), badge: bm && bsq ? { sq: bsq, cls: bm.c } : null, arrowList: live ? board.arrowList : [] });
   const fp = K.line[0].fen.split(' '); let n = 1, w = true, h = '';
-  for (let i = 1; i < K.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; const m = K.marks[i]; h += `<a data-i="${i}" class="${i === idx ? 'on' : ''}">${esc(K.line[i].san)}${m ? `<span class="sym" style="color:${KC[m.c]}">${KL[m.c][1]}</span>` : ''}</a> `; if (!w) n++; w = !w; }
+  for (let i = 1; i < K.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; const m = K.marks[i]; h += `<a data-i="${i}" class="${i === idx ? 'on' : ''}">${esc(K.line[i].san)}${m ? C.badgeHtml(m.c, 'mini') : ''}</a> `; if (!w) n++; w = !w; }
   $('kMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; if (live) $('kMoves').scrollTop = 1e6;
   const oc = K.me === 'w' ? 'b' : 'w', topMe = board.orient !== K.me;
   const me = `<b>You</b>${C.materialHtml(fen, K.me)}`, op = `<b>Stockfish 19</b> <span class="note">L${K.lvl}</span>${C.materialHtml(fen, oc)}`;
   players(`<span>${topMe ? me : op}</span>`, `<span>${topMe ? op : me}</span>`);
-  if (!live && mk && mk.text) { $('kCoach').innerHTML = mk.text; $('kLabel').innerHTML = `<span class="badge b-${mk.c}">${KL[mk.c][1]}</span>${esc(K.line[idx].san)} — ${esc(KL[mk.c][0])}`; }
+  if (!live && mk && mk.text) { $('kCoach').innerHTML = mk.text; $('kLabel').innerHTML = `${C.badgeHtml(mk.c)}${esc(K.line[idx].san)} — ${esc(KL[mk.c][0])}`; }
 }
 $('kMoves').onclick = e => { const a = e.target.closest('a[data-i]'); if (a) kView(+a.dataset.i); };
 function kBookName(n) { // longest repertoire line that matches the first n plies
@@ -1187,7 +1189,7 @@ function kEnd(msg) {
 function kSummary() {
   const cnt = {}; let accs = [];
   K.marks.forEach(m => { if (m) { cnt[m.c] = (cnt[m.c] || 0) + 1; if (m.loss != null && m.c !== 'book') accs.push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * m.loss) - 3.1669))); } });
-  $('kCnts').innerHTML = Object.keys(KL).map(k => `<span><span class="badge b-${k}">${KL[k][1]}</span>${cnt[k] || 0} ${esc(KL[k][0])}</span>`).join('');
+  $('kCnts').innerHTML = Object.keys(KL).map(k => `<span>${C.badgeHtml(k)}<b>${cnt[k] || 0}</b> ${esc(KL[k][0])}</span>`).join('');
   $('kAcc').textContent = accs.length ? 'Accuracy ' + Math.round(accs.reduce((a, b) => a + b, 0) / accs.length) + '%' : '';
   $('kSum').classList.remove('hidden');
 }

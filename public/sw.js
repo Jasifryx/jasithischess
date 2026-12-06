@@ -1,5 +1,5 @@
 /* Jasithis Chess offline cache. Bump VERSION when files change. */
-const VERSION = 'jc-2026-12-05h';
+const VERSION = 'jc-2026-12-05i';
 const ASSETS = ['./', './index.html', './pieces.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './js/chess.js', './js/data.js', './js/core.js', './js/coach.js', './js/app.js',
   './engine/stockfish-19-lite-single.js', './engine/stockfish-19-lite-single.wasm', './engine/stockfish-19-lite.js', './engine/stockfish-19-lite.wasm',
