@@ -1,9 +1,19 @@
 {
-  // Static site served by Cloudflare Workers (assets only, no server code)
+  // Jasithis Chess: static site in ./public plus a small API (sign-in, sync, friend games) in ./src
   "name": "jasithis",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./public",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "jasithis-chess", "database_id": "14d6a696-223e-4d7e-a97a-d08e2e7e1df4" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

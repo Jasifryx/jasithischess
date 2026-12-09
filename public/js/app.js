@@ -60,20 +60,21 @@ function setBar(ws) {
 }
 function players(top, bot) { $('plrTop').innerHTML = top || ''; $('plrBot').innerHTML = bot || ''; }
 function go(m, arg) {
+  if (/^friend-[a-z0-9]+$/.test(m)) { arg = { room: m.slice(7) }; m = 'friend'; }
   if (!modes[m]) m = 'home';
   if (cur && modes[cur].leave) modes[cur].leave();
   cur = m;
   for (const p of document.querySelectorAll('.panel')) p.classList.toggle('on', p.id === 'p-' + m);
   for (const b of $('nav').children) { b.classList.toggle('on', b.dataset.m === m); if (b.dataset.m === m) { const n = $('nav'); n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; } }
-  $('main').classList.toggle('noboard', m === 'home');
+  $('main').classList.toggle('noboard', m === 'home' || m === 'progress');
   board.set({ movable: null, marks: {}, arrowList: [], onSquare: null, editing: null, onMove: null, premoveColor: null, onPremove: null, badge: null, coords: settings.coords, last: null });
   C.R.v960 = false; showEval(false); setBar(null); setNav(null); players('', '');
-  if (location.hash.slice(1) !== m) history.replaceState(null, '', '#' + m);
+  if (location.hash.slice(1) !== m && !(m === 'friend' && arg && arg.room)) history.replaceState(null, '', '#' + m);
   modes[m].enter(arg);
   window.scrollTo({ top: 0 });
 }
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.m); });
-window.addEventListener('hashchange', () => { const m = location.hash.slice(1); if (m !== cur && modes[m]) go(m); });
+window.addEventListener('hashchange', () => { const m = location.hash.slice(1); if (/^friend-[a-z0-9]+$/.test(m) && FR.room !== m.slice(7)) return go(m); if (m !== cur && modes[m]) go(m); });
 document.addEventListener('engineready', () => { const i = C.ENGINE_INFO; $('engstat').textContent = `${i.name} · ${i.flavour}`; $('engInfo').textContent = `Engine: ${i.name} (${i.flavour}${i.threads > 1 ? ', ' + i.threads + ' threads' : ''}), running in your browser.`; });
 document.addEventListener('enginefail', () => { $('engstat').textContent = 'Stockfish failed to load'; toast('Stockfish couldn’t start — check your connection and reload.'); });
 
@@ -83,6 +84,7 @@ let deck = store.get('deck', []);
 const pz = store.get('pz', { rating: 1000, n: 0, solved: 0, streak: 0, best: 0, hist: [], starterDone: [] });
 const op = store.get('op', {});
 const eg = store.get('eg', {});
+D.OPENINGS.push({ id: 'mine', name: 'My repertoire', side: 'w', tag: 'Lines you saved', blurb: 'Lines you saved from Analysis or a game review. Drill them like any other course.', lines: store.get('myLines', []) });
 const nt = store.get('nt', {});
 const tac = store.get('tac', {});
 const saveGames = () => store.set('games', games.slice(0, 80));
@@ -296,7 +298,8 @@ function classify() {
     if (c !== 'best' && c !== 'good' && before < 3) c = 'good';
     if (cnt[mover][c] != null) cnt[mover][c]++;
     acc[mover].push(Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669)));
-    G.cls.push({ c, loss, before, after, mover });
+    const prv = G.cls[i - 1], miss = !!(prv && prv.mover !== mover && ['mist', 'blun'].includes(prv.c) && ['inacc', 'mist', 'blun'].includes(c) && before >= 60);
+    G.cls.push({ c, loss, before, after, mover, miss });
   }
   const mean = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
   return { acc: { w: mean(acc.w), b: mean(acc.b) }, cnt };
@@ -370,6 +373,7 @@ function finishReview(fresh) {
     $(side === 'w' ? 'rWAcc' : 'rBAcc').textContent = s.acc[side] == null ? '–' : s.acc[side] + '%';
     $(side === 'w' ? 'rWCnt' : 'rBCnt').innerHTML = ['inacc', 'mist', 'blun'].map(k => `<span class="pill ${lab[k][1]}">${s.cnt[side][k]} ${lab[k][2]}</span>`).join('');
   }
+  rKeys();
   const mine = G.cls.filter(c => c && c.mover === g.userColor && ['mist', 'blun', 'inacc'].includes(c.c)).length;
   $('rFix').textContent = mine ? `Fix my ${mine} mistake${mine > 1 ? 's' : ''}` : 'No mistakes to fix'; $('rFix').disabled = !mine; $('rNext').disabled = !mine;
   renderBook(); drawGraph(); renderReviewMoves(); rGo(0);
@@ -415,7 +419,8 @@ function rGo(i) {
   if (i && G.cls[i]) {
     const c = G.cls[i], pe = G.evals[i - 1], name = { best: 'Best move', good: 'Good move', inacc: 'Inaccuracy', mist: 'Mistake', blun: 'Blunder' }[c.c];
     const who = c.mover === G.g.userColor ? 'You' : (c.mover === 'w' ? G.g.white : G.g.black);
-    txt = `<span class="k">${moveNo(G.pos[i - 1])} ${esc(mv.san)}</span> — ${name}. <span class="note">${esc(who)} · win chance ${Math.round(c.before)}% → ${Math.round(c.after)}%</span>`;
+    txt = `<span class="k">${moveNo(G.pos[i - 1])} ${esc(mv.san)}</span> — ${c.miss ? 'Missed chance' : name}. <span class="note">${esc(who)} · win chance ${Math.round(c.before)}% → ${Math.round(c.after)}%</span>`;
+    if (c.miss) txt += '<br><span class="note">Your opponent had just made a mistake, and this move let them off the hook.</span>';
     if (pe.best && c.c !== 'best') {
       const bm = C.uciMove(G.pos[i - 1], pe.best); txt += `<br>Best was <span class="k">${esc(sanOf(G.pos[i - 1], pe.best))}</span>.`;
       if (bm) arrows.push({ from: bm.from, to: bm.castle ? bm.kdest : bm.to, color: '#2f9e55', w: 16, op: .85 });
@@ -432,6 +437,15 @@ function rGo(i) {
   showMove($('rMoves'));
 }
 $('rBack').onclick = () => showList();
+function rKeys() {
+  const ks = []; for (let i = 1; i < G.cls.length; i++) { const c = G.cls[i]; if (c && c.loss >= 15) ks.push({ i, c }); }
+  ks.sort((a, b) => b.c.loss - a.c.loss); const top = ks.slice(0, 4).sort((a, b) => a.i - b.i);
+  const missed = G.cls.filter(c => c && c.miss && c.mover === G.g.userColor).length;
+  $('rKeys').innerHTML = top.length ? '<span class="note">Turning points:</span> ' + top.map(k => `<button data-k="${k.i}" class="${k.c.mover === G.g.userColor ? 'warnb' : ''}">${moveNo(G.pos[k.i - 1])} ${esc(G.moves[k.i - 1].san)}${k.c.miss ? ' (missed chance)' : ''} <span class="note">${Math.round(k.c.before)}→${Math.round(k.c.after)}%</span></button>`).join('') + (missed ? ` <span class="pill r">${missed} missed chance${missed > 1 ? 's' : ''}</span>` : '') : '';
+}
+$('rKeys').onclick = e => { const b = e.target.closest('[data-k]'); if (b) rGo(+b.dataset.k); };
+$('rPlayHere').onclick = () => { if (G.v960) return toast('Play from here is for standard chess only.'); const f = G.pos[G.cur]; if (C.stateOf(f)) return toast('The game is already over at this move.'); go('play', { fen: f, me: G.g.userColor }); };
+$('rSaveLine').onclick = () => { if (G.v960 || G.pos[0] !== C.START) return toast('Only games from the normal starting position can be saved.'); const n = Math.max(2, Math.min(G.cur || 16, 24)); const sans = G.moves.slice(0, n).map(m => m.san.replace(/[+#]/g, '')); const l = addMyLine(`${G.g.opening || 'My line'} (vs ${G.g.userColor === 'w' ? G.g.black : G.g.white})`, G.g.userColor, sans); toast(`Saved the first ${n} half-moves to My repertoire.`); };
 $('rNext').onclick = () => { for (let k = 1; k <= G.pos.length; k++) { const i = (G.cur + k) % G.pos.length; const c = G.cls[i]; if (c && c.mover === G.g.userColor && ['inacc', 'mist', 'blun'].includes(c.c)) { rGo(i); return; } } };
 $('rAnalyze').onclick = () => go('analyze', { pgn: G.g.pgn, cur: G.cur, flip: G.g.userColor === 'b' });
 $('rFix').onclick = () => startFix();
@@ -657,6 +671,8 @@ function zSolved(alt) {
   pz.hist.push({ ok: clean, r: p.rating || '' }); pz.hist = pz.hist.slice(-50);
   if (p.src === 'starter' && clean && !pz.starterDone.includes(p.id)) pz.starterDone.push(p.id);
   if (p.src === 'mine') deckResult(p.id, clean);
+  if (p.rating && p.src !== 'mine') { const h = store.get('pzHist', []); h.push({ t: Date.now(), r: Math.round(pz.rating) }); store.set('pzHist', h.slice(-500)); }
+  act(); wTick(p.src === 'mine' ? 'mine' : 'puzzle');
   store.set('pz', pz); zStats();
   if (!alt) $('zCoach').innerHTML = clean ? '<span class="k">Solved!</span> ' + (pz.streak > 2 ? `${pz.streak} in a row.` : '') : 'Done — this one counts as a miss. It’s worth going back over the moves.';
   if (p.deck && p.deck.why) $('zCoach').innerHTML += `<div class="why">Why ${esc(p.deck.playedSan)} was a mistake: ${esc(p.deck.why)}</div>`;
@@ -718,10 +734,42 @@ const LV = [null,
   { n: 'Expert', e: '≈2000', elo: 2000, mt: 700 },
   { n: 'Master', e: '≈2500', elo: 2500, mt: 900 },
   { n: 'Full strength', e: '3000+', mt: 1500 }];
+const BOTS = { sf: 'Stockfish 19', human: 'Human-like bot', london: 'London lover', attacker: 'The Attacker', trader: 'The Trader', solid: 'Solid defender', coffee: 'Coffeehouse bot' };
+const STYLE_LOSS = [0, 700, 450, 280, 170, 100, 70, 45, 28, 14, 5], STYLE_D = [0, 4, 5, 6, 7, 8, 10, 12, 13, 15, 17];
+const LONDON_W = ['d4', 'Bf4', 'e3', 'Nf3', 'c3', 'Nbd2', 'Bd3', 'h3', 'O-O', 'Qc2', 'Ne5', 'Qe2', 'Ngf3'], LONDON_B = ['d5', 'Nf6', 'Bf5', 'e6', 'c6', 'Nbd7', 'Bd6', 'c5', 'Nc6', 'O-O', 'h6', 'Be7'];
+function styleBonus(style, fen, r) {
+  const san = r.san, t = fen.split(' ')[1], mvNo = +fen.split(' ')[5] || 1, plain = san.replace(/[+#]/g, ''); let b = 0;
+  const ek = Object.entries(C.bmap(fen)).find(([, pc]) => pc === (t === 'w' ? 'k' : 'K')), ekSq = ek && ek[0];
+  const dist = (a, c) => Math.max(Math.abs(a.charCodeAt(0) - c.charCodeAt(0)), Math.abs(+a[1] - +c[1]));
+  const cap = san.includes('x'), chk = /[+#]/.test(san), adv = t === 'w' ? +r.to[1] : 9 - +r.to[1];
+  if (style === 'london' && mvNo <= 12 && (t === 'w' ? LONDON_W : LONDON_B).includes(plain)) b += 90;
+  if (style === 'attacker') { if (chk) b += 45; if (ekSq && dist(r.to, ekSq) <= 2) b += 35; if (cap) b += 10; if (/^[fgh][3-6]/.test(plain) && adv >= 4) b += 20; }
+  if (style === 'trader') { if (cap) b += 50; if (/^Qx/.test(plain)) b += 40; }
+  if (style === 'solid') { if (/O-O/.test(san)) b += 60; if (chk) b -= 15; if (adv >= 6) b -= 25; }
+  if (style === 'coffee') { if (chk) b += 60; if (cap) b += 25; if (/^Q/.test(plain) && mvNo <= 10) b += 30; }
+  return b;
+}
+async function botMove(fen, lvl, style, v960) {
+  const loss = STYLE_LOSS[lvl] * (style === 'coffee' ? 1.4 : 1);
+  const r = await opp.search(fen, { depth: STYLE_D[lvl], multipv: 6, chess960: v960 });
+  const ls = r.lines.filter(l => l && l.pv[0]); if (!ls.length) return r.best;
+  const top = C.scoreVal(ls[0]);
+  const cand = ls.filter(l => top - C.scoreVal(l) <= Math.max(loss, 8)).map(l => { const res = C.playUci(fen, l.pv[0]); return { u: l.pv[0], s: C.scoreVal(l) + (res && style !== 'human' ? styleBonus(style, fen, res) : 0) }; });
+  if (style === 'human') { const T = Math.max(12, loss / 2.5), wts = cand.map(c => Math.exp((c.s - top) / T)); let x = Math.random() * wts.reduce((a, b) => a + b, 0); for (let i = 0; i < cand.length; i++) { x -= wts[i]; if (x <= 0) return cand[i].u; } return cand[0].u; }
+  cand.sort((a, b) => b.s - a.s); if (cand.length > 1 && Math.random() < 0.2 && cand[1].s >= cand[0].s - 30) return cand[1].u; return cand[0].u;
+}
 const P = { view: null, on: false, over: false, me: 'w', lvl: 4, line: [], v960: false, tok: 0, clock: null, timer: 0, hints: 0, undos: 0, reps: {} };
 modes.play = {
-  enter() {
-    $('pLvl').value = store.get('lvl', 4); lvlTxt();
+  enter(arg) {
+    $('pLvl').value = store.get('lvl', 4); lvlTxt(); $('pStyle').value = store.get('pstyle', 'sf');
+    if (arg && arg.fen) {
+      P.tok++; clearInterval(P.timer); P.on = false; P.line = []; P.fromFen = arg.fen;
+      if (!$('pStart').querySelector('[value=from]')) $('pStart').insertAdjacentHTML('beforeend', '<option value="from">From the chosen position</option>');
+      $('pStart').value = 'from'; $('pCol').value = arg.me || arg.fen.split(' ')[1];
+      $('pSetup').classList.remove('hidden'); $('pGame').classList.add('hidden'); C.R.v960 = false;
+      board.set({ fen: arg.fen, orient: $('pCol').value === 'b' ? 'b' : 'w' }); $('pMoves').innerHTML = '<span class="note">Pick a level and bot, then press Start to play on from this position.</span>';
+      opp.boot().catch(() => {}); return;
+    }
     if (P.line.length) { pRender(); if (P.on && !P.over) pMaybeEngine(); } else { board.set({ fen: C.START, orient: 'w' }); $('pMoves').innerHTML = '<span class="note">Set a level and start.</span>'; }
     C.R.v960 = P.v960; opp.boot().catch(() => {});
     setNav({ first: () => pView(0), back: () => pView((P.view == null ? P.line.length - 1 : P.view) - 1), fwd: () => pView((P.view == null ? P.line.length - 1 : P.view) + 1), last: () => pView(null), flip: () => { board.set({ orient: board.orient === 'w' ? 'b' : 'w' }); pPlayers(); } });
@@ -733,8 +781,8 @@ $('pLvl').oninput = lvlTxt;
 $('pGo').onclick = () => {
   P.lvl = +$('pLvl').value; store.set('lvl', P.lvl);
   P.me = $('pCol').value === 'r' ? (Math.random() < .5 ? 'w' : 'b') : $('pCol').value;
-  P.v960 = $('pStart').value === '960'; C.R.v960 = P.v960;
-  const start = P.v960 ? C.rand960() : C.START; P.line = [{ fen: start }]; P.on = true; P.over = false; P.result = ''; P.hints = 0; P.undos = 0; P.reps = { [C.posKey(start)]: 1 };
+  P.v960 = $('pStart').value === '960'; C.R.v960 = P.v960; P.style = $('pStyle').value; store.set('pstyle', P.style);
+  const start = P.v960 ? C.rand960() : ($('pStart').value === 'from' && P.fromFen ? P.fromFen : C.START); P.line = [{ fen: start }]; P.on = true; P.over = false; P.result = ''; P.hints = 0; P.undos = 0; P.reps = { [C.posKey(start)]: 1 };
   const tc = $('pTc').value; P.clock = tc === '0' ? null : { w: +tc.split('+')[0] * 1000, b: +tc.split('+')[0] * 1000, inc: +tc.split('+')[1] * 1000, last: Date.now() };
   $('pSetup').classList.add('hidden'); $('pGame').classList.remove('hidden'); $('pReview').classList.add('hidden');
   board.set({ orient: P.me }); P.savedId = null; C.sound('start'); pRender(); pClock(); pMaybeEngine();
@@ -750,7 +798,7 @@ function pPlayers() {
   const L = LV[P.lvl] || LV[4]; const fmt = ms => { ms = Math.max(0, ms); const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const turn = pFen().split(' ')[1];
   const clk = c => P.clock ? `<span class="clk ${turn === c && P.on && !P.over ? 'on' : ''} ${P.clock[c] < 20000 ? 'low' : ''}">${fmt(P.clock[c])}</span>` : '';
-  const oc = P.me === 'w' ? 'b' : 'w', vf = P.line[P.view == null ? P.line.length - 1 : P.view].fen; const meLab = `<b>You</b>${C.materialHtml(vf, P.me)}`, opLab = `<b>Stockfish 19</b> <span class="note">L${P.lvl}</span>${C.materialHtml(vf, oc)}`;
+  const oc = P.me === 'w' ? 'b' : 'w', vf = P.line[P.view == null ? P.line.length - 1 : P.view].fen; const meLab = `<b>You</b>${C.materialHtml(vf, P.me)}`, opLab = `<b>${BOTS[P.style || 'sf']}</b> <span class="note">L${P.lvl}</span>${C.materialHtml(vf, oc)}`;
   const topIsMe = board.orient !== P.me;
   players(`<span>${topIsMe ? meLab : opLab}</span>${clk(topIsMe ? P.me : oc)}`, `<span>${topIsMe ? opLab : meLab}</span>${clk(topIsMe ? oc : P.me)}`);
 }
@@ -790,7 +838,8 @@ function pUserMove(mv) { if (!P.on || P.over) return; const r = C.applyMove(pFen
 async function pMaybeEngine() {
   const fen = pFen(); if (!P.on || P.over || fen.split(' ')[1] === P.me) return;
   const tok = ++P.tok, L = LV[P.lvl], t0 = Date.now(); let u = null;
-  if (L.elo || L.mt) { const r = await opp.search(fen, { movetime: L.mt, elo: L.elo, chess960: P.v960 }); u = r.best; }
+  if (P.style && P.style !== 'sf') { u = await botMove(fen, P.lvl, P.style, P.v960); if (L.rnd && Math.random() < L.rnd / 2) { const m = pick(C.legal(fen)); u = m.from + m.to + (m.promotion || ''); } }
+  else if (L.elo || L.mt) { const r = await opp.search(fen, { movetime: L.mt, elo: L.elo, chess960: P.v960 }); u = r.best; }
   else {
     const r = await opp.search(fen, { depth: L.d, multipv: L.mpv, chess960: P.v960 });
     const ls = r.lines.filter(l => l && l.pv[0]);
@@ -807,7 +856,7 @@ function pEnd(res, how) {
   $('pStatus').textContent = res === 'win' ? `You won ${how}!` : res === 'loss' ? `You lost ${how}.` : `Draw ${how}.`;
   $('pSub').textContent = 'Review the game to see the key moments.'; $('pReview').classList.remove('hidden'); C.sound(res === 'win' ? 'win' : res === 'loss' ? 'lose' : 'draw'); pRender();
   const resStr = res === 'draw' ? '1/2-1/2' : ((res === 'win') === (P.me === 'w') ? '1-0' : '0-1');
-  const L = LV[P.lvl]; const pgn = C.toPgn(P.line[0].fen, P.line.slice(1), { White: P.me === 'w' ? 'You' : 'Stockfish 19 L' + P.lvl, Black: P.me === 'b' ? 'You' : 'Stockfish 19 L' + P.lvl, Result: resStr, Variant: P.v960 ? 'Chess960' : 'Standard' });
+  const L = LV[P.lvl]; const pgn = C.toPgn(P.line[0].fen, P.line.slice(1), { White: P.me === 'w' ? 'You' : BOTS[P.style || 'sf'] + ' L' + P.lvl, Black: P.me === 'b' ? 'You' : BOTS[P.style || 'sf'] + ' L' + P.lvl, Result: resStr, Variant: P.v960 ? 'Chess960' : 'Standard' });
   if (P.line.length > 2) { P.savedId = 'local:' + Date.now(); mergeGames([{ id: P.savedId, src: 'local', pgn, white: P.me === 'w' ? 'You' : 'Stockfish L' + P.lvl, black: P.me === 'b' ? 'You' : 'Stockfish L' + P.lvl, wElo: P.me === 'w' ? '' : L.e, bElo: P.me === 'b' ? '' : L.e, result: resStr, date: Date.now(), tc: 'vs engine', opening: '', userColor: P.me }]); }
 }
 $('pHint').onclick = async () => { if (!P.on || P.over || pFen().split(' ')[1] !== P.me) return; P.hints++; $('pSub').textContent = 'Thinking about a hint…'; const fen = pFen(); const r = await eng.search(fen, { depth: 14, chess960: P.v960 }); if (pFen() !== fen || !r.best) return; const m = C.uciMove(fen, r.best); if (m) board.arrows([{ from: m.from, to: m.castle ? m.kdest : m.to, color: '#3a7bd5', w: 16, op: .8 }]); $('pSub').textContent = 'Hint shown (blue arrow).'; };
@@ -857,9 +906,9 @@ function oCourse(c) {
   $('oName').textContent = c.name; $('oBlurb').textContent = c.blurb; $('oSide').textContent = 'You play ' + sideName(c.side);
   $('oIdeas').innerHTML = (D.IDEAS[c.id] || []).map(t => `<li>${esc(t)}</li>`).join('');
   $('oLines').innerHTML = LINES.filter(x => x.course.id === c.id).map(x => { const st = lineStatus(x.line.id);
-    return `<div class="item"><div class="t"><b>${esc(x.line.name)}</b><span>${x.moves.length} moves · you play ${sideName(x.side)}</span></div><span class="pill ${st[1]}">${st[0]}</span><button data-l="${x.line.id}" data-m="learn">Learn</button><button class="pri" data-l="${x.line.id}" data-m="drill">Drill</button></div>`; }).join('');
+    return `<div class="item"><div class="t"><b>${esc(x.line.name)}</b><span>${x.moves.length} moves · you play ${sideName(x.side)}</span></div><span class="pill ${st[1]}">${st[0]}</span><button data-l="${x.line.id}" data-m="learn">Learn</button><button class="pri" data-l="${x.line.id}" data-m="drill">Drill</button>${c.id === 'mine' ? `<button data-del="${x.line.id}" aria-label="Delete line" title="Delete line">✕</button>` : ''}</div>`; }).join('') || (c.id === 'mine' ? '<p class="note">No lines yet. In Analysis, play a line and press <b>Save to my repertoire</b> — or save one from a game review.</p>' : '');
 }
-$('oLines').onclick = e => { const b = e.target.closest('[data-l]'); if (b) { O.queue = []; oTrain(lineInfo(b.dataset.l), b.dataset.m); } };
+$('oLines').onclick = e => { const d = e.target.closest('[data-del]'); if (d) { if (confirm('Delete this line from your repertoire?')) { deleteMyLine(d.dataset.del); oCourse(O.course); } return; } const b = e.target.closest('[data-l]'); if (b) { O.queue = []; oTrain(lineInfo(b.dataset.l), b.dataset.m); } };
 $('oBack').onclick = () => oHome();
 $('oTBack').onclick = () => oCourse(O.course || O.L.course);
 function oTrain(x, mode) {
@@ -910,6 +959,7 @@ function oDrillDone() {
   const id = O.L.line.id, s = op[id] || { box: 0, due: 0, n: 0 };
   s.box = O.errors === 0 ? Math.min(BOX.length - 1, s.box + 1) : 0; s.due = C.dayNum() + (O.errors === 0 ? BOX[s.box] : 1); s.n++; op[id] = s; store.set('op', op);
   $('oTCoach').innerHTML = (O.errors === 0 ? `<span class="k">Perfect run!</span> Next review in ${BOX[s.box]} day${BOX[s.box] > 1 ? 's' : ''}.` : `Line complete with ${O.errors} slip${O.errors > 1 ? 's' : ''}. It’ll come back tomorrow.`) + (D.PLANS[id] ? `<div class="why"><b>The plan from here:</b> ${esc(D.PLANS[id])}</div>` : '');
+  act(); wTick('opening');
   C.sound(O.errors ? 'end' : 'good'); $('oTNext').classList.toggle('hidden', !O.queue.length); $('oTNext').textContent = `Next due line (${O.queue.length}) ▶`;
 }
 $('oTNext').onclick = () => { const x = O.queue.shift(); if (x) oTrain(x, 'drill'); };
@@ -943,6 +993,8 @@ const GEN = {
   'kpk-draw': () => { const f = 1 + rint(6), r = 2 + rint(3), P = sqOf(f, r), k = sqOf(f + rint(3) - 1, r + 2 + rint(3)), K = sqOf(f + (rint(2) ? 1 : -1), r - rint(2)); if (!k || !K || dist(K, k) < 2 || K === P) return null; return fenFrom({ [P]: 'P', [K]: 'K', [k]: 'k' }, 'b'); },
   square: () => { const f = rint(8), r = 4 + rint(3), p = sqOf(f, r), toQ = r - 1; const K = rsq(Math.max(0, f - toQ), Math.min(7, f + toQ), 1, Math.min(8, r)); const k = rsq(f < 4 ? 5 : 0, f < 4 ? 7 : 2, 5, 8); if (K === p || dist(K, p) < 3 || dist(k, p) < 4 || dist(K, k) < 2) return null; return fenFrom({ [p]: 'p', [K]: 'K', [k]: 'k' }, 'w'); },
   lucena: () => { const p = 1 + rint(6), sd = rint(2) ? 1 : -1; const fk = p + 2 * sd, fr = p + sd, fbr = p - sd; if (fk < 0 || fk > 7 || fbr < 0 || fbr > 7) return null; const m = { [sqOf(p, 8)]: 'K', [sqOf(p, 7)]: 'P', [sqOf(fk, 8)]: 'k', [sqOf(fr, 1 + rint(3))]: 'R', [sqOf(fbr, 1 + rint(3))]: 'r' }; if (Object.keys(m).length < 5) return null; return fenFrom(m, 'w'); },
+  kbb: () => { const f = mateGen({ B: 2 }); if (!f) return null; const bs = Object.entries(C.bmap(f)).filter(([, pc]) => pc === 'B').map(([q]) => (q.charCodeAt(0) + +q[1]) % 2); return bs[0] !== bs[1] ? f : null; },
+  kbn: () => mateGen({ B: 1, N: 1 }),
   philidor: () => { const p = 1 + rint(6), side = rint(2) ? 1 : -1, K = sqOf(p + side, 5), kf = sqOf(p + (rint(3) - 1), 8), far = p < 4 ? 7 : 0; const rr = sqOf(far, 6), R = sqOf(rint(8), 1 + rint(2)); const m = { [sqOf(p, 5)]: 'P', [K]: 'K', [kf]: 'k', [rr]: 'r' }; if (!K || !kf || m[R] || dist(K, kf) < 2) return null; m[R] = 'R'; if (Object.keys(m).length < 5) return null; return fenFrom(m, 'b'); }
 };
 function mateGen(extra) {
@@ -957,6 +1009,7 @@ async function ePosition(e) {
   const g = GEN[e.id]; if (!g) return e.fen;
   for (let t = 0; t < 40; t++) {
     const f = g(); if (!f || !C.validFen(f) || C.stateOf(f)) continue;
+    if (e.id === 'kbn' || e.id === 'kbb') return f;
     const me = f.split(' ')[1]; const r = await eng.search(f, { depth: 14 }); const sc = sideScore(r.lines, me, f); if (!sc) continue;
     if (e.goal === 'draw' ? (!losing(sc) && !winning(sc) && Math.abs(sc.cp || 0) < 120) : winning(sc)) return f;
   }
@@ -980,7 +1033,7 @@ function eCoach(t) { $('eCoach').innerHTML = `<span class="note">Moves: ${E.move
 function ePush(r, quiet) { E.fen = r.fen; const k = C.posKey(r.fen); E.reps[k] = (E.reps[k] || 0) + 1; board.set({ fen: r.fen, last: [r.from, r.to], arrowList: [], marks: {} }); if (!quiet) C.moveSound(r, r.fen.split(' ')[1] === E.me); }
 function eFinish(ok, msg) {
   E.over = true; board.set({ movable: null }); eCoach(msg); C.sound(ok ? 'lpass' : 'lfail');
-  if (ok) { const s = eg[E.e.id] || {}; s.done = true; if (E.e.goal === 'mate') s.best = s.best ? Math.min(s.best, E.moves) : E.moves; eg[E.e.id] = s; store.set('eg', eg); }
+  if (ok) { const s = eg[E.e.id] || {}; s.done = true; if (E.e.goal === 'mate') s.best = s.best ? Math.min(s.best, E.moves) : E.moves; eg[E.e.id] = s; store.set('eg', eg); act(2); wTick('endgame'); }
   const nxt = D.ENDGAMES[D.ENDGAMES.indexOf(E.e) + 1]; $('eNext').classList.toggle('hidden', !(ok && nxt));
 }
 const hasPiece = (fen, ch) => fen.split(' ')[0].includes(ch);
@@ -995,16 +1048,22 @@ async function eUser(mv, trusted) {
   if (!trusted) {
     // is this move a mistake? (throws away the win, or walks into a loss)
     E.checking = true; board.set({ fen: r.fen, last: [r.from, r.to], movable: null }); C.moveSound(r); $('eCoach').innerHTML += '<br><span class="note">Checking…</span>';
-    let pre = await ePre(); if (pre.cancelled || !pre.lines.length) { delete E.pre[fen]; pre = await ePre(); }
-    const before = sideScore(pre.lines, E.me, fen), st = C.stateOf(r.fen);
-    let after = null; if (!st) { const post = await eng.search(r.fen, { depth: 15 }); after = sideScore(post.lines, E.me, r.fen); }
+    const st = C.stateOf(r.fen), goalWin = E.e.goal !== 'draw'; let bad = '', pre = { best: null };
+    const t0 = await tbProbe(fen), t1 = t0 && !st ? await tbProbe(r.fen) : null;
+    if (t0 && t0.category !== 'unknown' && (st || (t1 && t1.category !== 'unknown'))) {
+      pre.best = t0.moves && t0.moves[0] ? t0.moves[0].uci : null; const b = tbCat(t0), a = st ? null : -tbCat(t1);
+      if (!st && goalWin && b === 1 && a !== 1) bad = 'That move throws away the win — the tablebase (perfect play) says the defender can now hold.';
+      else if (!st && !goalWin && b !== -1 && a === -1) bad = `That move loses — with perfect play ${sideName(E.me === 'w' ? 'b' : 'w')} now wins.`;
+    } else {
+      pre = await ePre(); if (pre.cancelled || !pre.lines.length) { delete E.pre[fen]; pre = await ePre(); }
+      const before = sideScore(pre.lines, E.me, fen);
+      let after = null; if (!st) { const post = await eng.search(r.fen, { depth: 15 }); after = sideScore(post.lines, E.me, r.fen); }
+      if (goalWin && winning(before) && !st && !winning(after)) bad = 'That move throws away the win — after it, the defender can hold.';
+      else if (!goalWin && before && !losing(before) && !st && losing(after)) bad = `That move loses — after it, ${sideName(E.me === 'w' ? 'b' : 'w')} can force a win.`;
+    }
     E.checking = false; if (E.fen !== fen || E.over) return;
-    const goalWin = E.e.goal !== 'draw';
-    let bad = '';
     if (goalWin && st === 'stale') bad = 'That’s stalemate — the game would end in a draw! Always leave the enemy king a legal move until you can mate.';
     else if (goalWin && st === 'draw') bad = 'That leaves too little material to win.';
-    else if (goalWin && winning(before) && !st && !winning(after)) bad = 'That move throws away the win — after it, the defender can hold.';
-    else if (!goalWin && before && !losing(before) && !st && losing(after)) bad = `That move loses — after it, ${sideName(E.me === 'w' ? 'b' : 'w')} can force a win.`;
     if (bad) {
       E.wrong++; C.sound('bad'); board.set({ fen, last: E.hist.length ? [E.hist[E.hist.length - 1].from, E.hist[E.hist.length - 1].to] : null, movable: E.me }); board.flash(r.to, 'bad', 900);
       let tip = ` <span class="k">${esc(r.san)}</span> is the wrong move. ` + bad;
@@ -1020,9 +1079,19 @@ async function eUser(mv, trusted) {
   if (E.e.goal === 'draw' && E.moves >= E.e.limit && !hasPiece(r.fen, E.me === 'w' ? 'q' : 'Q')) return eFinish(true, `<span class="k">You held the draw for ${E.e.limit} moves!</span>`);
   board.set({ movable: null }); eCoach('Stockfish is thinking…'); eOpp();
 }
+const TB = {};
+async function tbProbe(fen) {
+  if (inClaude || fen.split(' ')[0].replace(/[^a-z]/gi, '').length > 7) return null;
+  if (fen in TB) return TB[fen];
+  try { TB[fen] = await fetchJSON('https://tablebase.lichess.ovh/standard?fen=' + encodeURIComponent(fen)); } catch (e) { TB[fen] = null; }
+  return TB[fen];
+}
+const tbCat = j => /win/.test(j.category) && j.category !== 'cursed-win' ? 1 : /loss/.test(j.category) && j.category !== 'blessed-loss' ? -1 : 0;
 async function eOpp() {
-  const tok = E.tok, fen = E.fen; const r = await opp.search(fen, { movetime: 600 }); if (tok !== E.tok || E.over) return;
-  const res = r.best && C.playUci(fen, r.best); if (!res) return;
+  const tok = E.tok, fen = E.fen, t0 = Date.now(); const tb = await tbProbe(fen); let best = tb && tb.moves && tb.moves[0] && tb.moves[0].uci;
+  if (!best) { const r = await opp.search(fen, { movetime: 600 }); best = r.best; } else await C.sleep(Math.max(0, 450 - (Date.now() - t0)));
+  if (tok !== E.tok || E.over) return;
+  const res = best && C.playUci(fen, best); if (!res) return;
   ePush(res);
   if (eCheck(res.fen, false)) return;
   const myQ = E.me === 'w' ? 'Q' : 'q', theirQ = E.me === 'w' ? 'q' : 'Q';
@@ -1043,16 +1112,16 @@ $('eShow').onclick = async () => { if (E.over || E.fen.split(' ')[1] !== E.me) r
 const N = { mode: 'find', on: false, score: 0, t0: 0, timer: 0, target: null, round: 0, fen: '', mv: null, tok: 0 };
 modes.notation = {
   enter(arg) { if (arg && arg.mode) N.mode = arg.mode; $('nCoords').checked = false; nTabs(); nIdle(); },
-  leave() { nStop(); board.set({ coords: settings.coords }); }
+  leave() { nStop(); board.el.classList.remove('blind'); board.set({ coords: settings.coords }); }
 };
 function nTabs() { for (const b of $('nModes').children) b.classList.toggle('on', b.dataset.n === N.mode); $('nBest').textContent = 'Best ' + (nt[N.mode] || 0); }
 $('nModes').onclick = e => { const b = e.target.closest('button'); if (b) { nStop(); N.mode = b.dataset.n; nTabs(); nIdle(); } };
 $('nCoords').onchange = () => board.set({ coords: $('nCoords').checked });
 function nIdle() {
-  const txt = { find: 'A square name appears — click that square. 30 seconds.', name: 'A square lights up — type its name (like e4). 30 seconds.', read: 'A move appears in notation — play it on the board. 10 moves.', write: 'An arrow shows a move — type it in notation (like Nf3, exd5, O-O). 10 moves.' }[N.mode];
-  $('nTask').textContent = txt; $('nBig').textContent = { find: 'e4', name: '?', read: 'Nf3', write: '→' }[N.mode]; $('nMsg').textContent = ''; $('nScore').textContent = 'Score 0';
+  const txt = { calc: 'A short line is written out. Picture it without moving pieces, then click where one piece ends up. 10 rounds.', blind: 'The pieces are hidden. Follow the opening moves in your head, then play (or type) the next move. 10 rounds.', find: 'A square name appears — click that square. 30 seconds.', name: 'A square lights up — type its name (like e4). 30 seconds.', read: 'A move appears in notation — play it on the board. 10 moves.', write: 'An arrow shows a move — type it in notation (like Nf3, exd5, O-O). 10 moves.' }[N.mode];
+  $('nTask').textContent = txt; $('nBig').textContent = { find: 'e4', name: '?', read: 'Nf3', write: '→', calc: '🧠', blind: '🙈' }[N.mode]; board.el.classList.remove('blind'); $('nMsg').textContent = ''; $('nScore').textContent = 'Score 0';
   $('nTime').textContent = N.mode === 'find' || N.mode === 'name' ? '30s' : '0/10'; $('nStart').textContent = 'Start'; $('nStart').classList.remove('hidden');
-  $('nInputRow').classList.toggle('hidden', !(N.mode === 'name' || N.mode === 'write'));
+  $('nInputRow').classList.toggle('hidden', !(N.mode === 'name' || N.mode === 'write' || N.mode === 'blind'));
   board.set({ fen: N.mode === 'find' || N.mode === 'name' ? '8/8/8/8/8/8/8/8 w - - 0 1' : C.START, coords: $('nCoords').checked, movable: null, onSquare: null, onMove: null, marks: {}, arrowList: [], last: null });
 }
 function nStop() { N.on = false; clearInterval(N.timer); N.tok++; }
@@ -1062,7 +1131,7 @@ $('nStart').onclick = () => {
   if (N.mode === 'find' || N.mode === 'name') {
     N.timer = setInterval(() => { const left = 30 - Math.floor((Date.now() - N.t0) / 1000); $('nTime').textContent = Math.max(0, left) + 's'; if (left <= 0) nEnd(); }, 200);
   }
-  nRound(); if (N.mode === 'name' || N.mode === 'write') { $('nInput').value = ''; $('nInput').focus(); }
+  nRound(); if (N.mode === 'name' || N.mode === 'write' || N.mode === 'blind') { $('nInput').value = ''; $('nInput').focus(); }
 };
 function nRound() {
   $('nScore').textContent = 'Score ' + N.score;
@@ -1074,10 +1143,52 @@ function nRound() {
     return;
   }
   if (N.round >= 10) return nEnd();
+  board.el.classList.remove('blind');
   $('nTime').textContent = `${N.round + 1}/10`; if ($('nSide').value === 'r') nOrient();
+  if (N.mode === 'calc') {
+    const q = nCalcLine(N.round < 4 ? 1 : N.round < 7 ? 2 : 3); N.fen = q.fen; N.target = q.answer; N.end = q.end; N.busy = false;
+    board.set({ fen: q.fen, last: null, marks: {}, arrowList: [], movable: null, onMove: null, onSquare: sq => nCalc(sq) });
+    $('nBig').textContent = '?'; $('nTask').innerHTML = `Don’t move anything. Picture: <b>${esc(q.text)}</b><br>Where does the piece that played <b>${esc(q.first)}</b> end up? Click its square.`; return;
+  }
+  if (N.mode === 'blind') {
+    const ls = LINES.filter(x => x.moves.length >= 4 && x.course.id !== 'mine'), x = pick(ls), k = Math.min(x.moves.length - 1, 3 + rint(Math.min(x.moves.length - 3, 2 + N.round)));
+    let f = C.START, text = ''; for (let i = 0; i < k; i++) { const r = C.applyMove(f, C.sanToMove(f, x.moves[i])); text += (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + r.san + ' '; f = r.fen; }
+    const nx = C.applyMove(f, C.sanToMove(f, x.moves[k])); N.fen = f; N.mv = nx;
+    board.el.classList.add('blind'); board.set({ fen: f, last: null, marks: {}, arrowList: [], movable: f.split(' ')[1], onMove: m => nBlind(m), onSquare: null });
+    $('nBig').textContent = nx.san; $('nTask').innerHTML = `After <b>${esc(text.trim())}</b> — play <b>${esc(nx.san)}</b> on the hidden board (or type it).`; $('nInput').value = ''; return;
+  }
   const fen = nRandomPos(), mv = nPickMove(fen); const r = C.applyMove(fen, mv); N.fen = fen; N.mv = r;
   if (N.mode === 'read') { $('nBig').textContent = r.san; board.set({ fen, last: null, marks: {}, arrowList: [], movable: fen.split(' ')[1], onMove: m => nRead(m), onSquare: null }); $('nTask').textContent = `${sideName(fen.split(' ')[1])} to move — play this move:`; }
   else { $('nBig').textContent = '→'; board.set({ fen, last: null, marks: { [r.from]: 'hint' }, movable: null, onSquare: null }); board.arrows([{ from: r.from, to: r.to, color: '#3a7bd5', w: 16, op: .85 }]); $('nTask').textContent = `${sideName(fen.split(' ')[1])} plays the arrow move. Write it:`; $('nInput').value = ''; $('nInput').focus(); }
+}
+function nCalcLine(n) {
+  for (let t = 0; t < 80; t++) {
+    let f = nRandomPos(); const start = f; const ms0 = C.legal(f).filter(m => /^[NBRQ]/.test(m.san)); if (!ms0.length) continue;
+    const fp = f.split(' '); let num = +fp[5] || 1, white = fp[1] === 'w'; const say = r => { const pre = white ? num + '. ' : ''; if (!white) num++; white = !white; return pre + r.san; };
+    let r = C.applyMove(f, pick(ms0)); const first = (white ? num + '. ' : num + '… ') + r.san; let text = first; if (!white) num++; white = !white; f = r.fen; let sq = r.to, ok = true;
+    for (let k = 0; k < n && ok; k++) {
+      if (C.stateOf(f)) { ok = false; break; }
+      const om = C.legal(f).filter(m => m.to !== sq && !(m.castle)); if (!om.length) { ok = false; break; }
+      const ro = C.applyMove(f, pick(om)); text += ' ' + say(ro); f = ro.fen; if (C.stateOf(f)) { ok = false; break; }
+      const pm = C.legal(f).filter(m => m.from === sq && !m.castle); if (!pm.length) { ok = false; break; }
+      const rp = C.applyMove(f, pick(pm)); text += ' ' + say(rp); f = rp.fen; sq = rp.to;
+    }
+    if (ok) return { fen: start, text, first, answer: sq, end: f };
+  }
+}
+function nCalc(sq) {
+  if (!N.on || N.mode !== 'calc' || N.busy) return; N.busy = true; const ok = sq === N.target;
+  board.set({ fen: N.end, onSquare: null }); board.flash(N.target, 'good', 1400);
+  if (ok) { N.score++; C.sound('good'); $('nMsg').textContent = `✓ ${N.target}`; $('nMsg').className = 'msg ok'; }
+  else { C.sound('bad'); board.flash(sq, 'bad', 900); $('nMsg').textContent = `It ended on ${N.target}. Here’s the final position.`; $('nMsg').className = 'msg err'; }
+  N.round++; $('nScore').textContent = 'Score ' + N.score; const tok = N.tok; setTimeout(() => { if (tok === N.tok && N.on) nRound(); }, ok ? 1100 : 2200);
+}
+function nBlind(m) {
+  if (!N.on || N.mode !== 'blind') return; const r = C.applyMove(N.fen, m), ok = r && r.uci === N.mv.uci;
+  board.el.classList.remove('blind'); board.set({ fen: r ? r.fen : N.fen, last: r ? [r.from, r.to] : null, movable: null });
+  if (ok) { N.score++; C.sound('good'); board.flash(r.to, 'good', 500); $('nMsg').textContent = '✓ Seen it all'; $('nMsg').className = 'msg ok'; }
+  else { C.sound('bad'); board.set({ fen: N.fen, last: null }); board.arrows([{ from: N.mv.from, to: N.mv.to, color: '#2f9e55', w: 14, op: .8 }]); $('nMsg').textContent = `${r ? r.san + ' — but ' : ''}the move was ${N.mv.san}. Here’s the position.`; $('nMsg').className = 'msg err'; }
+  N.round++; $('nInput').value = ''; const tok = N.tok; setTimeout(() => { if (tok === N.tok && N.on) nRound(); }, ok ? 900 : 2200);
 }
 function nRandomPos() {
   if (Math.random() < 0.3) return pick(D.NOTATION_SPECIAL);
@@ -1109,6 +1220,7 @@ function nSubmit() {
     nRound(); return;
   }
   const m = C.sanToMove(N.fen, v.replace(/^0-0-0$/, 'O-O-O').replace(/^0-0$/, 'O-O'));
+  if (N.mode === 'blind') { if (!m) { C.sound('illegal'); $('nMsg').textContent = `“${v}” isn’t legal here.`; $('nMsg').className = 'msg err'; $('nInput').select(); return; } return nBlind(m); }
   const ok = m && (m.from === N.mv.from) && (m.castle ? m.kdest === N.mv.to || m.to === N.mv.to : m.to === N.mv.to);
   if (ok) { N.score++; C.sound('good'); $('nMsg').textContent = `✓ ${N.mv.san}`; $('nMsg').className = 'msg ok'; }
   else { C.sound('bad'); $('nMsg').textContent = `It’s written ${N.mv.san}.`; $('nMsg').className = 'msg err'; }
@@ -1351,7 +1463,7 @@ function aUpdate(keepEngine) {
   for (let i = 1; i < A.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; else if (i === 1) h += `<span class="n">${n}…</span>`; h += `<a data-i="${i}" class="${i === A.cur ? 'on' : ''}">${esc(A.line[i].san)}</a> `; if (!w) n++; w = !w; }
   $('aMoves').innerHTML = h || '<span class="note">No moves yet — drag a piece to start.</span>';
   showMove($('aMoves'));
-  if (!keepEngine) aAnalyse(); else aRender(); aSave();
+  if (!keepEngine) aAnalyse(); else aRender(); aSave(); xpLoad();
 }
 $('aMoves').onclick = e => { const a = e.target.closest('a'); if (a) aGo(+a.dataset.i); };
 let aRaf = 0; const aSched = () => { if (!aRaf) aRaf = requestAnimationFrame(() => { aRaf = 0; aRender(); }); };
@@ -1379,6 +1491,7 @@ $('aPlay').onclick = () => { const l = A.fen === aFen() && A.lines[0]; const m =
 $('aGuess').onclick = () => { A.guess = !A.guess; $('aGuess').textContent = 'Guess mode: ' + (A.guess ? 'on (tap to reveal)' : 'off'); $('aGuess').setAttribute('aria-pressed', A.guess); $('aEng').classList.toggle('hidden-best', A.guess); aRender(); };
 $('aDepth').oninput = e => { $('aDval').textContent = e.target.value; };
 $('aDepth').onchange = e => { A.depth = +e.target.value; aSave(); aAnalyse(); };
+$('aPlayHere').onclick = () => { if (A.v960) return aMsg('Play from here works for standard chess only.', true); if (C.stateOf(aFen())) return aMsg('The game is over in this position.', true); go('play', { fen: aFen(), me: aFen().split(' ')[1] }); };
 $('aNew').onclick = () => { A.v960 = false; C.R.v960 = false; A.line = [{ fen: C.START }]; A.cur = 0; aMsg(''); aUpdate(); };
 $('aNew960').onclick = () => { A.v960 = true; C.R.v960 = true; A.line = [{ fen: C.rand960() }]; A.cur = 0; aMsg('New Chess960 position.'); aUpdate(); };
 $('aReview').onclick = () => {
@@ -1432,9 +1545,362 @@ $('aeDone').onclick = () => {
   A.v960 = is960; C.R.v960 = is960; A.line = [{ fen }]; A.cur = 0; aMsg(is960 ? 'Chess960 position set.' : 'Position set.'); aUpdate();
 };
 
+
+/* ======================================================================
+   ACTIVITY, STREAK, DAILY WORKOUT
+   ====================================================================== */
+const activity = store.get('activity', {});
+function act(n) { const d = C.dayNum(); activity[d] = (activity[d] || 0) + (n || 1); store.set('activity', activity); }
+function streakDays() { let n = 0, d = C.dayNum(); if (!activity[d]) d--; while (activity[d]) { n++; d--; } return n; }
+const W = { on: false, steps: [], i: 0, n: 0 };
+function workoutPlan() {
+  const steps = [];
+  const due = dueItems().length; if (due) steps.push({ kind: 'mine', title: `Fix ${Math.min(3, due)} of your own mistakes`, mode: 'puzzles', arg: { src: 'mine' }, goal: Math.min(3, due) });
+  const wk = weakReport(); const top = wk.themes[0]; const inf = top && C.THEME_INFO[top.k];
+  steps.push({ kind: 'puzzle', title: inf ? `5 puzzles: ${inf.label.toLowerCase()}` : '5 puzzles', mode: 'puzzles', arg: { src: 'lichess', theme: inf ? inf.angle : 'mix' }, goal: 5 });
+  const od = openingsDue(); if (od.length) steps.push({ kind: 'opening', title: `Drill ${Math.min(2, od.length)} opening line${od.length > 1 ? 's' : ''}`, mode: 'openings', arg: { due: true }, goal: Math.min(2, od.length) });
+  else { const nl = nextNewLine(); if (nl) steps.push({ kind: 'opening', title: `Learn and drill: ${nl.line.name}`, mode: 'openings', arg: { drill: nl.line.id }, goal: 1 }); }
+  const ne = D.ENDGAMES.find(e => !(eg[e.id] && eg[e.id].done)) || pick(D.ENDGAMES);
+  steps.push({ kind: 'endgame', title: `Endgame: ${ne.name}`, mode: 'endgames', arg: { id: ne.id }, goal: 1 });
+  return steps;
+}
+function wStart() { W.steps = workoutPlan(); W.i = 0; W.n = 0; W.on = true; C.sound('start'); wGo(); }
+function wGo() {
+  const s = W.steps[W.i]; if (!s) return wDone();
+  W.n = 0; wRender(); go(s.mode, s.arg); wRender();
+}
+function wRender() {
+  $('wbar').classList.toggle('hidden', !W.on); if (!W.on) return;
+  const s = W.steps[W.i]; if (!s) return;
+  $('wTitle').textContent = `Workout · step ${W.i + 1} of ${W.steps.length}`;
+  $('wSub').textContent = `${s.title} — ${Math.min(W.n, s.goal)}/${s.goal}`;
+  $('wBar').style.width = Math.round(((W.i + Math.min(1, W.n / s.goal)) / W.steps.length) * 100) + '%';
+}
+function wTick(kind) {
+  if (!W.on) return; const s = W.steps[W.i]; if (!s || s.kind !== kind) return;
+  W.n++; wRender();
+  if (W.n >= s.goal) { C.sound('lpass'); toast(`Step ${W.i + 1} done!`); W.i++; setTimeout(() => { if (W.on) wGo(); }, 1300); }
+}
+function wDone() {
+  W.on = false; wRender(); const days = store.get('workouts', []); if (!days.includes(C.dayNum())) days.push(C.dayNum()); store.set('workouts', days.slice(-400)); act(3);
+  C.sound('win'); toast(`Workout complete! Streak: ${streakDays()} day${streakDays() === 1 ? '' : 's'}.`); go('progress');
+}
+$('wSkip').onclick = () => { W.i++; wGo(); };
+$('wStop').onclick = () => { W.on = false; wRender(); };
+$('hWorkout').onclick = () => wStart();
+{ const he = modes.home.enter; modes.home.enter = function (a) { he.call(this, a); const n = streakDays(); $('hStreak').textContent = n ? `🔥 ${n}-day streak` : 'Train today to start a streak'; }; }
+
+/* ======================================================================
+   PROGRESS
+   ====================================================================== */
+function lineChart(el, series, opt) {
+  opt = opt || {}; const W0 = el.clientWidth || 600, H = el.clientHeight || 180, pad = { l: 40, r: 10, t: 10, b: 22 };
+  const pts = series.flatMap(s => s.pts); if (pts.length < 2) { el.innerHTML = `<p class="note" style="padding-top:60px;text-align:center">${esc(opt.empty || 'Not enough data yet.')}</p>`; return; }
+  let x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
+  if (opt.yMin != null) y0 = Math.min(y0, opt.yMin); if (opt.yMax != null) y1 = Math.max(y1, opt.yMax);
+  if (x1 === x0) x1 = x0 + 1; const span = y1 - y0 || 10; y0 -= span * 0.08; y1 += span * 0.08;
+  const X = x => pad.l + (x - x0) / (x1 - x0) * (W0 - pad.l - pad.r), Y = y => pad.t + (1 - (y - y0) / (y1 - y0)) * (H - pad.t - pad.b);
+  const ticks = []; const step = Math.pow(10, Math.floor(Math.log10((y1 - y0) / 3))); const st = [1, 2, 5, 10].map(m => m * step).find(s => (y1 - y0) / s <= 5) || step * 10;
+  for (let v = Math.ceil(y0 / st) * st; v <= y1; v += st) ticks.push(v);
+  const fmtD = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  let svg = ticks.map(v => `<line x1="${pad.l}" x2="${W0 - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".12"/><text x="${pad.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${Math.round(v)}</text>`).join('');
+  svg += `<text x="${pad.l}" y="${H - 5}" font-size="11" fill="currentColor" opacity=".6">${fmtD(x0)}</text><text x="${W0 - pad.r}" y="${H - 5}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${fmtD(x1)}</text>`;
+  for (const s of series) { if (!s.pts.length) continue; const d = s.pts.map((p, i) => (i ? 'L' : 'M') + X(p.x).toFixed(1) + ',' + Y(p.y).toFixed(1)).join(' '); svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round"/>`; if (s.pts.length < 40) svg += s.pts.map(p => `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="2.6" fill="${s.color}"/>`).join(''); }
+  el.innerHTML = `<svg viewBox="0 0 ${W0} ${H}" style="color:var(--ink)">${svg}</svg>`;
+}
+modes.progress = {
+  enter() { $('main').classList.add('noboard'); this.render(); },
+  render() {
+    // streak heatmap: last 18 weeks
+    const today = C.dayNum(), start = today - 7 * 18 + 1 - ((today + 4) % 7); let h = '';
+    for (let d = start; d <= today; d++) { const n = activity[d] || 0; h += `<i class="${n >= 12 ? 'l4' : n >= 6 ? 'l3' : n >= 3 ? 'l2' : n ? 'l1' : ''}" title="${new Date(d * 86400000).toLocaleDateString()}: ${n}"></i>`; }
+    $('prHeat').innerHTML = h; const sd = streakDays(); $('prStreak').textContent = `${sd} day streak`;
+    const wk = store.get('workouts', []).length; $('prHeatNote').textContent = `${Object.keys(activity).length} active days · ${wk} workout${wk === 1 ? '' : 's'} completed`;
+    // puzzle rating
+    const ph = store.get('pzHist', []); $('prPzNow').textContent = 'Now ' + Math.round(pz.rating);
+    lineChart($('prPz'), [{ color: '#3a7bd5', pts: ph.map(p => ({ x: p.t, y: p.r })) }], { empty: 'Solve some rated puzzles to see your rating move.' });
+    // online ratings by time control
+    const by = {}; for (const g of games) { if (!['chess.com', 'lichess'].includes(g.src)) continue; const r = +(g.userColor === 'w' ? g.wElo : g.bElo); if (!r || !g.date) continue; const k = `${g.src} ${g.tc || ''}`.trim(); (by[k] = by[k] || []).push({ x: g.date, y: r }); }
+    const cols = ['#2f9e55', '#3a7bd5', '#e58f2a', '#a855f7', '#d0453a', '#0ea5a4']; const keys = Object.keys(by).sort((a, b) => by[b].length - by[a].length).slice(0, 5);
+    lineChart($('prRt'), keys.map((k, i) => ({ color: cols[i], pts: by[k].sort((a, b) => a.x - b.x) })), { empty: 'Import your games to chart your chess.com / Lichess rating.' });
+    $('prRtKeys').innerHTML = keys.map((k, i) => `<span class="pill"><b style="color:${cols[i]}">●</b> ${esc(k)} · ${by[k].sort((a, b) => a.x - b.x)[by[k].length - 1].y}</span>`).join('');
+    // accuracy
+    const ac = games.filter(g => g.review && g.review.acc && g.review.acc[g.userColor] != null && g.date).map(g => ({ x: g.date, y: g.review.acc[g.userColor] })).sort((a, b) => a.x - b.x);
+    $('prAccNow').textContent = ac.length ? `Last 5 avg ${Math.round(ac.slice(-5).reduce((s, p) => s + p.y, 0) / Math.min(5, ac.length))}%` : '';
+    lineChart($('prAcc'), [{ color: '#2f9e55', pts: ac }], { yMin: 50, yMax: 100, empty: 'Review your games to chart your accuracy.' });
+    // weak spots trend
+    const cut = Date.now() - 30 * 86400000, recent = {}, older = {};
+    for (const g of games) { const r = g.review; if (!r || r.v !== 2) continue; const tgt = (g.date || 0) >= cut ? recent : older; for (const t of r.tags || []) if (t.mover === g.userColor) for (const k of t.themes) tgt[k] = (tgt[k] || 0) + 1; }
+    const nR = games.filter(g => g.review && (g.date || 0) >= cut).length || 1, nO = games.filter(g => g.review && (g.date || 0) < cut).length || 1;
+    const ks = [...new Set([...Object.keys(recent), ...Object.keys(older)])].filter(k => C.THEME_INFO[k]).sort((a, b) => (recent[b] || 0) - (recent[a] || 0)).slice(0, 8);
+    $('prWeak').innerHTML = ks.length ? `<table style="width:100%;border-collapse:collapse;font-size:14px"><tr class="note"><td>Pattern</td><td style="text-align:right">Per game, last 30 days</td><td style="text-align:right">Before</td><td></td></tr>` + ks.map(k => { const a = (recent[k] || 0) / nR, b = (older[k] || 0) / nO; return `<tr><td>${esc(C.THEME_INFO[k].label)}</td><td style="text-align:right">${a.toFixed(1)}</td><td style="text-align:right">${b.toFixed(1)}</td><td style="text-align:right">${a < b ? '<span class="pill g">better</span>' : a > b ? '<span class="pill r">worse</span>' : ''}</td></tr>`; }).join('') + '</table>' : '<p class="note">Review a few games to see your patterns change over time.</p>';
+  }
+};
+new ResizeObserver(() => { if (cur === 'progress') modes.progress.render(); }).observe($('side'));
+
+/* ======================================================================
+   SIGN IN WITH LICHESS + SYNC
+   ====================================================================== */
+const AUTH = (() => { try { return JSON.parse(localStorage.getItem('jc_auth') || 'null'); } catch (e) { return null; } })();
+function saveAuth(a) { try { if (a) localStorage.setItem('jc_auth', JSON.stringify(a)); else localStorage.removeItem('jc_auth'); } catch (e) {} }
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const CLIENT_ID = 'jasithis-chess', redirectUri = () => location.origin + location.pathname;
+async function liSignIn() {
+  if (inClaude) { $('syncMsg').textContent = 'Sign-in works on your Cloudflare site, not inside the claude.ai preview.'; $('syncMsg').className = 'msg err'; return; }
+  const ver = b64u(crypto.getRandomValues(new Uint8Array(32))), chal = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ver))), state = b64u(crypto.getRandomValues(new Uint8Array(12)));
+  sessionStorage.setItem('jc_pkce', JSON.stringify({ ver, state }));
+  location.href = `https://lichess.org/oauth?response_type=code&client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri())}&code_challenge_method=S256&code_challenge=${chal}&state=${state}`;
+}
+async function liCallback() {
+  const q = new URLSearchParams(location.search); if (!q.get('code') && !q.get('error')) return false;
+  history.replaceState(null, '', location.pathname + '#home');
+  if (q.get('error')) { toast('Lichess sign-in was cancelled.'); return true; }
+  const pk = JSON.parse(sessionStorage.getItem('jc_pkce') || '{}'); sessionStorage.removeItem('jc_pkce');
+  if (!pk.ver || pk.state !== q.get('state')) { toast('Sign-in failed (state mismatch). Try again.'); return true; }
+  try {
+    const r = await fetch('https://lichess.org/api/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code: q.get('code'), code_verifier: pk.ver, redirect_uri: redirectUri(), client_id: CLIENT_ID }) });
+    const t = await r.json(); if (!t.access_token) throw new Error(t.error_description || 'no token');
+    const lr = await fetch('api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lichessToken: t.access_token }) });
+    const lj = await lr.json(); if (!lr.ok) throw new Error(lj.error || 'login failed');
+    saveAuth({ session: lj.session, username: lj.username, liToken: t.access_token }); Object.assign(AUTH_STATE, { session: lj.session, username: lj.username, liToken: t.access_token });
+    if (!store.get('uLi', '')) store.set('uLi', lj.username);
+    toast(`Signed in as ${lj.username}.`); await syncFirst();
+  } catch (e) { toast('Sign-in failed: ' + e.message); }
+  return true;
+}
+const AUTH_STATE = AUTH || {};
+const api = (path, opt) => fetch('api/' + path, Object.assign({}, opt, { headers: Object.assign({ authorization: 'Bearer ' + AUTH_STATE.session, 'content-type': 'application/json' }, (opt || {}).headers) }));
+const localUpdated = () => +(localStorage.getItem('jc_updated') || 0);
+let pushT = 0, syncing = false;
+const origSet = store.set;
+let booted = false;
+store.set = (k, v) => { origSet(k, v); if (!booted || /^(lastImport|an|ztheme|zdiff|zsrc)$/.test(k)) return; try { localStorage.setItem('jc_updated', String(Date.now())); } catch (e) {} if (AUTH_STATE.session && k !== 'lastImport') { clearTimeout(pushT); pushT = setTimeout(syncPush, 4000); } };
+function applyRemote(data, updated) { try { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('ct_')) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); for (const [k, v] of Object.entries(data)) if (k.startsWith('ct_')) localStorage.setItem(k, v); localStorage.setItem('jc_updated', String(updated)); localStorage.setItem('jc_synced', String(Date.now())); } catch (e) {} sessionStorage.setItem('jc_pulled', '1'); location.reload(); }
+async function syncPush() {
+  if (!AUTH_STATE.session || syncing) return; syncing = true;
+  try { const r = await api('sync', { method: 'PUT', body: JSON.stringify({ data: backupData().data, updated: localUpdated() || Date.now() }) }); if (r.status === 401) return signedOut(); if (r.status === 409) { await syncPull(true); return; } localStorage.setItem('jc_synced', String(Date.now())); syncUi(); } catch (e) {} finally { syncing = false; }
+}
+async function syncPull(force) {
+  const r = await api('sync'); if (r.status === 401) return signedOut(); const j = await r.json();
+  if (j.data && (force || j.updated > localUpdated())) { if (sessionStorage.getItem('jc_pulled') && !force) { sessionStorage.removeItem('jc_pulled'); return; } applyRemote(j.data, j.updated); }
+}
+async function syncFirst() {
+  const r = await api('sync'); const j = await r.json(); const hasLocal = games.length || pz.n || deck.length || Object.keys(op).length;
+  if (j.data && hasLocal && !localStorage.getItem('jc_synced')) { $('syncChoice').classList.remove('hidden'); $('useCloud').onclick = () => applyRemote(j.data, j.updated); $('useLocal').onclick = () => { $('syncChoice').classList.add('hidden'); localStorage.setItem('jc_updated', String(Date.now())); syncPush(); }; syncUi(); return; }
+  if (j.data) applyRemote(j.data, j.updated); else syncPush();
+}
+function signedOut() { saveAuth(null); for (const k in AUTH_STATE) delete AUTH_STATE[k]; syncUi(); }
+function syncUi() {
+  const on = !!AUTH_STATE.session; $('liSignIn').classList.toggle('hidden', on); $('liSignOut').classList.toggle('hidden', !on); $('syncNow').classList.toggle('hidden', !on);
+  const s = +(localStorage.getItem('jc_synced') || 0);
+  $('syncState').textContent = on ? `Signed in as ${AUTH_STATE.username}${s ? ' · synced ' + new Date(s).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}` : '';
+}
+$('liSignIn').onclick = liSignIn;
+$('liSignOut').onclick = async () => { try { await api('logout', { method: 'POST' }); } catch (e) {} signedOut(); toast('Signed out. Your progress stays on this device.'); };
+$('syncNow').onclick = async () => { $('syncMsg').textContent = 'Syncing…'; $('syncMsg').className = 'msg'; await syncPush(); await syncPull(false); $('syncMsg').textContent = 'Up to date.'; $('syncMsg').className = 'msg ok'; };
+
+/* ======================================================================
+   PLAY A FRIEND
+   ====================================================================== */
+const FR = { ws: null, room: null, color: null, start: C.START, moves: [], line: [], result: null, pid: (() => { let p = localStorage.getItem('jc_pid'); if (!p) { p = b64u(crypto.getRandomValues(new Uint8Array(9))).toLowerCase().replace(/[^a-z0-9]/g, 'x'); localStorage.setItem('jc_pid', p); } return p; })(), retry: 0 };
+modes.friend = {
+  enter(arg) {
+    if (arg && arg.room) return frJoin(arg.room);
+    if (FR.room) { frRender(); return; }
+    $('fSetup').classList.remove('hidden'); $('fGame').classList.add('hidden'); board.set({ fen: C.START, orient: 'w', movable: null });
+  },
+  leave() {}
+};
+function frLink(id) { return `${location.origin}${location.pathname}#friend-${id}`; }
+$('fCreate').onclick = () => {
+  if (inClaude) { $('fMsg').textContent = 'Playing a friend works on your Cloudflare site, not inside the claude.ai preview.'; $('fMsg').className = 'msg err'; return; }
+  const id = Math.random().toString(36).slice(2, 10); const c = $('fCol').value === 'r' ? (Math.random() < .5 ? 'w' : 'b') : $('fCol').value;
+  history.replaceState(null, '', '#friend-' + id); frJoin(id, c);
+};
+function frJoin(id, want) {
+  FR.room = id; FR.moves = []; FR.result = null; $('fSetup').classList.add('hidden'); $('fGame').classList.remove('hidden');
+  $('fLink').value = frLink(id); $('fChat').innerHTML = ''; frConnect(want);
+}
+function frConnect(want) {
+  try { FR.ws && FR.ws.close(); } catch (e) {}
+  const u = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${location.pathname.replace(/[^/]*$/, '')}api/room/${FR.room}?player=${FR.pid}${want ? '&color=' + want : ''}`;
+  const ws = new WebSocket(u); FR.ws = ws; $('fStatus').textContent = 'Connecting…';
+  ws.onmessage = e => frMsg(JSON.parse(e.data));
+  ws.onclose = () => { if (FR.ws === ws && cur === 'friend' && FR.room && FR.retry < 5) { FR.retry++; setTimeout(() => frConnect(), 1500); } };
+  ws.onopen = () => { FR.retry = 0; };
+}
+function frReplay(g) {
+  FR.start = g.start || C.START; FR.moves = g.moves.slice(); FR.result = g.result; FR.line = [{ fen: FR.start }];
+  for (const u of FR.moves) { const r = C.playUci(FR.line[FR.line.length - 1].fen, u); if (!r) break; FR.line.push(r); }
+}
+function frMsg(m) {
+  if (m.type === 'hello') { FR.color = m.color; FR.seats = Object.keys(m.game.seats || {}); FR.reason = ''; $('fDrawOffer').classList.add('hidden'); frReplay(m.game); board.set({ orient: FR.color === 'b' ? 'b' : 'w' }); frRender(); }
+  else if (m.type === 'move') { if (m.ply === FR.line.length) { const r = C.playUci(FR.line[FR.line.length - 1].fen, m.uci); if (r) { FR.line.push(r); FR.moves.push(m.uci); C.moveSound(r, r.fen.split(' ')[1] === FR.color); frCheckEnd(); } } frRender(); }
+  else if (m.type === 'reject') { frReplay(m.game); frRender(); }
+  else if (m.type === 'result') { FR.result = m.result; FR.reason = m.reason; C.sound(m.result === '1/2-1/2' ? 'draw' : (m.result === '1-0') === (FR.color === 'w') ? 'win' : 'lose'); frRender(); }
+  else if (m.type === 'presence') { FR.seats = m.seats; frRender(); }
+  else if (m.type === 'chat') {
+    if (m.text === '__draw_offer__') { if (m.from !== FR.color) $('fDrawOffer').classList.remove('hidden'); else frChat('You offered a draw.'); return; }
+    if (m.text === '__draw_no__') { frChat(m.from === FR.color ? 'You declined the draw.' : 'Draw declined.'); return; }
+    frChat(`${m.from === FR.color ? 'You' : 'Friend'}: ${m.text}`);
+  }
+}
+function frChat(t) { const d = document.createElement('div'); d.textContent = t; $('fChat').appendChild(d); $('fChat').scrollTop = 1e6; C.sound('notify'); }
+function frSend(o) { try { FR.ws.send(JSON.stringify(o)); } catch (e) {} }
+function frCheckEnd() {
+  const f = FR.line[FR.line.length - 1].fen, st = C.stateOf(f); if (!st || FR.result) return;
+  const loser = f.split(' ')[1]; if (FR.color === 'spectator') return;
+  frSend({ type: 'result', result: st === 'mate' ? (loser === 'w' ? '0-1' : '1-0') : '1/2-1/2', reason: st === 'mate' ? 'checkmate' : st === 'stale' ? 'stalemate' : 'draw' });
+}
+function frRender() {
+  const f = FR.line.length ? FR.line[FR.line.length - 1].fen : C.START, last = FR.line.length > 1 ? FR.line[FR.line.length - 1] : null;
+  const myTurn = !FR.result && FR.color === f.split(' ')[1] && (FR.seats || []).length === 2;
+  board.set({ fen: f, last: last ? [last.from, last.to] : null, movable: myTurn ? FR.color : null, onMove: mv => { const r = C.applyMove(f, mv); if (!r) return; FR.line.push(r); FR.moves.push(r.uci); C.moveSound(r); frSend({ type: 'move', uci: r.uci, ply: FR.moves.length - 1 }); frCheckEnd(); frRender(); } });
+  const both = (FR.seats || []).length === 2;
+  $('fLinkRow').classList.toggle('hidden', both && FR.line.length > 1);
+  $('fStatus').textContent = FR.result ? `${FR.result === '1/2-1/2' ? 'Draw' : ((FR.result === '1-0') === (FR.color === 'w') ? 'You won' : 'You lost')}${FR.reason ? ' — ' + FR.reason : ''}` : !both ? 'Waiting for your friend — send them the link' : FR.color === 'spectator' ? 'Watching' : myTurn ? 'Your move' : 'Friend’s move';
+  $('fRematch').classList.toggle('hidden', !FR.result); $('fDraw').disabled = !!FR.result; $('fResign').disabled = !!FR.result;
+  let h = '', n = 1; for (let i = 1; i < FR.line.length; i++) { if (i % 2 === 1) h += `<span class="n">${n++}.</span>`; h += `<a class="${i === FR.line.length - 1 ? 'on' : ''}">${esc(FR.line[i].san)}</a> `; }
+  $('fMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; showMove($('fMoves'));
+  const top = board.orient === 'w' ? 'b' : 'w'; players(`<span><b>${top === FR.color ? 'You' : 'Friend'}</b>${C.materialHtml(f, top)}</span>`, `<span><b>${board.orient === FR.color ? 'You' : 'Friend'}</b>${C.materialHtml(f, board.orient)}</span>`);
+}
+$('fCopy').onclick = () => { const v = $('fLink').value; if (navigator.share && matchMedia('(pointer:coarse)').matches) navigator.share({ title: 'Play me on Jasithis Chess', url: v }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(v).then(() => toast('Link copied — send it to your friend.')); };
+$('fResign').onclick = () => { if (!FR.result && FR.color !== 'spectator') frSend({ type: 'result', result: FR.color === 'w' ? '0-1' : '1-0', reason: 'resignation' }); };
+$('fDraw').onclick = () => frSend({ type: 'chat', text: '__draw_offer__' });
+$('fDrawYes').onclick = () => { $('fDrawOffer').classList.add('hidden'); frSend({ type: 'result', result: '1/2-1/2', reason: 'agreed' }); };
+$('fDrawNo').onclick = () => { $('fDrawOffer').classList.add('hidden'); frSend({ type: 'chat', text: '__draw_no__' }); };
+$('fRematch').onclick = () => frSend({ type: 'rematch' });
+$('fLeave').onclick = () => { FR.room = null; try { FR.ws.close(); } catch (e) {} FR.ws = null; history.replaceState(null, '', '#friend'); modes.friend.enter(); };
+$('fSend').onclick = () => { const t = $('fSay').value.trim(); if (t) { frSend({ type: 'chat', text: t }); $('fSay').value = ''; } };
+$('fSay').addEventListener('keydown', e => { if (e.key === 'Enter') $('fSend').onclick(); });
+
+/* ======================================================================
+   GUESS THE MOVE (master games)
+   ====================================================================== */
+const GS = { g: null, line: [], i: 0, score: 0, max: 0, tok: 0, tries: 0 };
+modes.guess = {
+  enter() { gsHome(); },
+  leave() { GS.tok++; }
+};
+function gsHome() {
+  $('gsHome').classList.remove('hidden'); $('gsPlay').classList.add('hidden'); board.set({ fen: C.START, orient: 'w', movable: null, last: null }); setNav(null);
+  const best = store.get('gsBest', {});
+  $('gsHome').innerHTML = `<div class="card"><h3>Guess the move</h3><p class="note" style="margin:0">Play through famous games as the winner. Predict each move: 10 points for the master’s move, partial points for a move Stockfish rates almost as well.</p></div>` + D.MASTERS.map(m => `<button class="item" data-g="${m.id}"><div class="t"><b>${esc(m.name)} (${m.year})</b><span>${esc(m.players)} · you play ${sideName(m.side)}</span></div>${best[m.id] != null ? `<span class="pill g">Best ${best[m.id]}%</span>` : '<span class="pill">Play</span>'}</button>`).join('');
+}
+$('gsHome').onclick = e => { const b = e.target.closest('[data-g]'); if (b) gsStart(D.MASTERS.find(m => m.id === b.dataset.g)); };
+$('gsBack').onclick = () => { GS.tok++; gsHome(); };
+function gsStart(m) {
+  GS.g = m; GS.tok++; GS.score = 0; GS.max = 0; GS.i = 0; GS.line = [{ fen: C.START }];
+  for (const t of m.moves.split(/\s+/).map(x => x.replace(/^\d+\./, '')).filter(Boolean)) { const mv = C.sanToMove(GS.line[GS.line.length - 1].fen, t); const r = C.applyMove(GS.line[GS.line.length - 1].fen, mv); GS.line.push(r); }
+  $('gsHome').classList.add('hidden'); $('gsPlay').classList.remove('hidden');
+  $('gsTitle').textContent = m.name; $('gsSub').textContent = `${m.players}, ${m.year}. ${m.about}`;
+  board.set({ orient: m.side, onMove: mv => gsMove(mv), arrowList: [], marks: {} });
+  setNav({ flip: () => board.set({ orient: board.orient === 'w' ? 'b' : 'w' }) });
+  gsAdvance();
+}
+function gsFen() { return GS.line[GS.i].fen; }
+function gsRender(txt) {
+  const last = GS.i ? GS.line[GS.i] : null;
+  board.set({ fen: gsFen(), last: last ? [last.from, last.to] : null, movable: GS.i < GS.line.length - 1 && gsFen().split(' ')[1] === GS.g.side ? GS.g.side : null });
+  let h = '', n = 1; for (let i = 1; i <= GS.i; i++) { if (i % 2 === 1) h += `<span class="n">${n++}.</span>`; h += `<a class="${i === GS.i ? 'on' : ''}">${esc(GS.line[i].san)}</a> `; }
+  $('gsMoves').innerHTML = h; showMove($('gsMoves'));
+  $('gsScore').textContent = `${GS.score} / ${GS.max} pts`; if (txt != null) $('gsCoach').innerHTML = txt;
+}
+async function gsAdvance() {
+  const tok = GS.tok;
+  while (GS.i < GS.line.length - 1 && gsFen().split(' ')[1] !== GS.g.side) { await C.sleep(GS.i ? 650 : 300); if (tok !== GS.tok) return; GS.i++; C.moveSound(GS.line[GS.i], true); gsRender(); }
+  if (GS.i >= GS.line.length - 1) return gsEnd();
+  GS.tries = 0; gsRender(`${moveNo(gsFen())} — what did ${GS.g.side === 'w' ? 'White' : 'Black'} play here?`);
+}
+async function gsMove(mv) {
+  const fen = gsFen(), want = GS.line[GS.i + 1], r = C.applyMove(fen, mv); if (!r) return; const tok = GS.tok;
+  board.set({ fen: r.fen, last: [r.from, r.to], movable: null }); C.moveSound(r);
+  let pts = 0, msg = '';
+  if (r.uci === want.uci) { pts = 10; msg = `<span class="k">${esc(want.san)}</span> — exactly what was played! +10`; C.sound('good'); }
+  else {
+    $('gsCoach').innerHTML = 'Checking your move…';
+    const [a, b] = [await eng.search(want.fen, { depth: 13 }), await eng.search(r.fen, { depth: 13 })]; if (tok !== GS.tok) return;
+    const wa = a.lines[0] ? 100 - C.winPct(a.lines[0]) : 50, wb = C.stateOf(r.fen) === 'mate' ? 100 : b.lines[0] ? 100 - C.winPct(b.lines[0]) : 50, gap = wa - wb;
+    pts = gap <= 2 ? 8 : gap <= 6 ? 5 : gap <= 12 ? 2 : 0;
+    msg = `You played <span class="k">${esc(r.san)}</span>${pts ? ` — a good alternative (+${pts})` : ' — not as strong'}. The game continued <span class="k">${esc(want.san)}</span>.`;
+    if (!pts) C.sound('bad');
+  }
+  GS.score += pts; GS.max += 10;
+  await C.sleep(pts === 10 ? 500 : 1400); if (tok !== GS.tok) return;
+  GS.i++; C.moveSound(GS.line[GS.i]); gsRender(msg); setTimeout(() => { if (tok === GS.tok) gsAdvance(); }, 700);
+}
+function gsEnd() {
+  const pct = GS.max ? Math.round(GS.score / GS.max * 100) : 0, best = store.get('gsBest', {}); const nb = best[GS.g.id] == null || pct > best[GS.g.id];
+  if (nb) { best[GS.g.id] = pct; store.set('gsBest', best); } act(2);
+  gsRender(`<span class="k">Game over — ${GS.line[GS.line.length - 1].san}.</span> You scored ${GS.score}/${GS.max} (${pct}%)${nb ? ' — a new best!' : '.'}`); C.sound('end');
+}
+$('gsHint').onclick = () => { const w = GS.line[GS.i + 1]; if (w && board.movable) { board.marks = { [w.from]: 'hint' }; board.render(); GS.max += 0; } };
+$('gsSkip').onclick = () => { const w = GS.line[GS.i + 1]; if (!w || !board.movable) return; GS.max += 10; GS.i++; C.moveSound(w); gsRender(`The move was <span class="k">${esc(w.san)}</span>.`); setTimeout(() => gsAdvance(), 900); };
+
+/* ======================================================================
+   OPENING EXPLORER (Lichess)
+   ====================================================================== */
+const XP = { db: 'lichess', fen: null, t: 0, cache: {} };
+$('xDb').onclick = e => { const b = e.target.closest('[data-x]'); if (!b) return; XP.db = b.dataset.x; for (const x of $('xDb').children) x.classList.toggle('on', x === b); XP.fen = null; xpLoad(); };
+function xpLoad() {
+  if (cur !== 'analyze') return; const fen = aFen(); if (fen === XP.fen) return; XP.fen = fen;
+  if (A.v960) { $('xName').textContent = 'The explorer only covers standard chess.'; $('xMoves').innerHTML = ''; return; }
+  clearTimeout(XP.t); XP.t = setTimeout(async () => {
+    const key = XP.db + '|' + fen; let j = XP.cache[key];
+    if (!j) {
+      $('xName').textContent = 'Loading…';
+      const url = XP.db === 'masters' ? `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}&moves=10` : `https://explorer.lichess.ovh/lichess?variant=standard&speeds=blitz,rapid,classical&ratings=1200,1400,1600,1800,2000&moves=10&fen=${encodeURIComponent(fen)}`;
+      try { const r = await fetch(url, AUTH_STATE.liToken ? { headers: { authorization: 'Bearer ' + AUTH_STATE.liToken } } : {}); if (r.status === 401) { $('xName').textContent = 'Sign in with Lichess (Home → Sync) to use the explorer.'; $('xMoves').innerHTML = ''; return; } if (!r.ok) throw new Error(r.status); j = await r.json(); XP.cache[key] = j; }
+      catch (e) { $('xName').textContent = 'Couldn’t reach the Lichess explorer.' + (inClaude ? ' It works on your Cloudflare site.' : ''); $('xMoves').innerHTML = ''; return; }
+    }
+    if (XP.fen !== fen) return;
+    const tot = (j.white || 0) + (j.draws || 0) + (j.black || 0);
+    $('xName').textContent = (j.opening ? `${j.opening.eco} ${j.opening.name}` : (tot ? '' : 'No games from here in this database.')) + (tot ? ` · ${tot.toLocaleString()} games` : '');
+    $('xMoves').innerHTML = (j.moves || []).map(m => { const n = m.white + m.draws + m.black, w = Math.round(m.white / n * 100), d = Math.round(m.draws / n * 100), b = 100 - w - d; return `<button data-u="${esc(m.uci)}"><b>${esc(m.san)}</b><span class="note">${n.toLocaleString()}</span><span class="xbar"><span style="width:${w}%;background:#f4f1ea">${w > 12 ? w + '%' : ''}</span><span style="width:${d}%;background:#9a9a9a">${d > 12 ? d + '%' : ''}</span><span style="width:${b}%;background:#333;color:#eee">${b > 12 ? b + '%' : ''}</span></span></button>`; }).join('');
+  }, 250);
+}
+$('xMoves').onclick = e => { const b = e.target.closest('[data-u]'); if (!b) return; let u = b.dataset.u; const fix = { e1h1: 'e1g1', e1a1: 'e1c1', e8h8: 'e8g8', e8a8: 'e8c8' }; const f = aFen(); const pc = C.bmap(f)[u.slice(0, 2)]; if (fix[u] && pc && pc.toLowerCase() === 'k') u = fix[u]; const m = C.uciMove(f, u); if (m) aMove(m); };
+
+/* ======================================================================
+   MY REPERTOIRE
+   ====================================================================== */
+function addMyLine(name, side, sans) {
+  const course = D.OPENINGS.find(c => c.id === 'mine'); const id = 'my-' + Date.now().toString(36);
+  let txt = ''; sans.forEach((s, i) => { txt += (i % 2 === 0 ? (i / 2 + 1) + '.' : '') + s + ' '; });
+  const line = { id, name, side, moves: txt.trim() }; course.lines.push(line); store.set('myLines', course.lines);
+  const p = parseLine(line.moves); const x = { course, line, side, moves: p.moves, notes: p.notes }; LINES.push(x);
+  let n = TRIE[side]; for (const m of x.moves) { n = n.c[m] = n.c[m] || { c: {}, ids: [] }; n.ids.push(id); }
+  return line;
+}
+$('aSaveLine').onclick = () => { if (A.v960 || A.line[0].fen !== C.START) return aMsg('Only lines from the normal starting position can be saved.', true); if (A.cur < 2) return aMsg('Play at least a couple of moves first.', true); $('aSaveRow').classList.remove('hidden'); $('aLineSide').value = board.orient; $('aLineName').value = ''; $('aLineName').focus(); };
+$('aLineOk').onclick = () => { const sans = A.line.slice(1, A.cur + 1).map(m => m.san.replace(/[+#]/g, '')); const l = addMyLine($('aLineName').value.trim() || sans.slice(0, 4).join(' '), $('aLineSide').value, sans); $('aSaveRow').classList.add('hidden'); aMsg(`Saved “${l.name}” to My repertoire (Openings).`); };
+function deleteMyLine(id) { const course = D.OPENINGS.find(c => c.id === 'mine'); course.lines = course.lines.filter(l => l.id !== id); store.set('myLines', course.lines); const i = LINES.findIndex(x => x.line.id === id); if (i >= 0) LINES.splice(i, 1); delete op[id]; store.set('op', op); }
+
+/* ======================================================================
+   TYPE YOUR MOVES
+   ====================================================================== */
+const mvRow = $('mvInRow');
+const _render = board.render.bind(board);
+board.render = function () { _render(); mvRow.classList.toggle('hidden', !this.movable || !!this.onSquare || !!this.editing); };
+$('mvIn').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return; const v = $('mvIn').value.trim(); if (!v || !board.movable || !board.onMove) return;
+  const f = board.fen, t = f.split(' ')[1]; if (board.movable !== 'both' && board.movable !== t) { toast('It’s not your move.'); return; }
+  let mv = C.sanToMove(f, v.replace(/^0-0-0$/i, 'O-O-O').replace(/^0-0$/i, 'O-O'));
+  if (!mv && /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(v)) mv = C.uciMove(f, v.toLowerCase());
+  if (!mv) { const lc = v.charAt(0).toUpperCase() + v.slice(1); mv = C.sanToMove(f, lc); }
+  if (!mv) { C.sound('illegal'); $('mvIn').select(); toast(`“${v}” isn’t a legal move here.`); return; }
+  $('mvIn').value = ''; board.onMove(mv);
+});
+document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !mvRow.classList.contains('hidden')) { e.preventDefault(); $('mvIn').focus(); } });
+
 /* ---------------- boot ---------------- */
 eng.boot().catch(() => {});
-go(location.hash.slice(1) || 'home');
+syncUi();
+liCallback().then(handled => {
+  booted = true;
+  if (!handled) go(location.hash.slice(1) || 'home'); else go('home');
+  if (AUTH_STATE.session && !handled) syncPull(false).catch(() => {});
+});
 if (store.get('auto', true) && (store.get('uCom', '') || store.get('uLi', '')) && Date.now() - store.get('lastImport', 0) > 10 * 60 * 1000) {
   importAll(false).then(r => { if (r.added) { toast(`${r.added} new game${r.added > 1 ? 's' : ''} imported — ready to review.`); if (cur === 'home') modes.home.enter(); if (cur === 'games' && G.view === 'list') renderGameList(); } });
 }

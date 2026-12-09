@@ -85,8 +85,8 @@ nav .ni{display:none;font-style:normal;width:24px;height:24px;flex:none;text-ali
 <header class="top"><div class="topin">
   <div class="brand"><img src="icon.svg" alt="" width="28" height="28" style="border-radius:7px"><span>Jasithis Chess</span></div>
   <nav id="nav" aria-label="Sections">
-    <button data-m="home"><i class="ni">⌂</i>Home</button><button data-m="games"><i class="ni pc wq"></i>My games</button><button data-m="puzzles"><i class="ni pc wn"></i>Puzzles</button>
-    <button data-m="coach"><i class="ni pc wk"></i>Play a coach</button><button data-m="play"><i class="ni pc wp"></i>Play</button><button data-m="openings"><i class="ni pc wb"></i>Openings</button><button data-m="tactics"><i class="ni pc wr"></i>Tactics</button><button data-m="endgames"><i class="ni pc bk"></i>Endgames</button>
+    <button data-m="home"><i class="ni">⌂</i>Home</button><button data-m="progress"><i class="ni">↗</i>Progress</button><button data-m="games"><i class="ni pc wq"></i>My games</button><button data-m="puzzles"><i class="ni pc wn"></i>Puzzles</button>
+    <button data-m="coach"><i class="ni pc wk"></i>Play a coach</button><button data-m="play"><i class="ni pc wp"></i>Play</button><button data-m="friend"><i class="ni pc bn"></i>Play a friend</button><button data-m="guess"><i class="ni pc bq"></i>Master games</button><button data-m="openings"><i class="ni pc wb"></i>Openings</button><button data-m="tactics"><i class="ni pc wr"></i>Tactics</button><button data-m="endgames"><i class="ni pc bk"></i>Endgames</button>
     <button data-m="notation"><i class="ni">a1</i>Notation</button><button data-m="analyze"><i class="ni">±</i>Analysis</button>
   </nav>
   <div id="engstat">Loading Stockfish 19…</div>
@@ -146,6 +146,7 @@ nav .ni{display:none;font-style:normal;width:24px;height:24px;flex:none;text-ali
     <button data-nav="fwd" aria-label="Next move">▶</button><button data-nav="last" aria-label="Last move">⏭</button>
     <button data-nav="flip">Flip</button>
   </div>
+  <div class="mvin hidden" id="mvInRow"><input type="text" id="mvIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a move (e.g. Nf3, exd5, O-O) and press Enter" aria-label="Type a move"></div>
   <i id="ghost" class="pc wp"></i>
 </section>
 
@@ -203,6 +204,16 @@ details summary{cursor:pointer;font-weight:600}
 .center{text-align:center}
 .lesson{font-size:15px;line-height:1.55;background:var(--soft);border-radius:10px;padding:10px 12px}
 .hidden{display:none!important}
+.mvin{margin-top:8px}.mvin input{width:100%;font-size:15px}
+@media(max-width:900px){.mvin{display:none!important}}
+.wbar{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--panel))}
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,12px);gap:3px;overflow-x:auto;padding-bottom:4px}.heat i{width:12px;height:12px;border-radius:2px;background:var(--line)}
+.heat i.l1{background:#9be9a8}.heat i.l2{background:#40c463}.heat i.l3{background:#30a14e}.heat i.l4{background:#216e39}
+.chart{position:relative;height:180px}.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.xmoves{display:grid;gap:2px;margin-top:6px;font-variant-numeric:tabular-nums}.xmoves button{display:grid;grid-template-columns:56px 64px 1fr;gap:8px;align-items:center;min-height:32px;padding:0 8px;font-weight:400;text-align:left;border:0;background:none}
+.xmoves button:hover{background:var(--soft)}.xbar{display:flex;height:16px;border-radius:4px;overflow:hidden;font-size:10px;line-height:16px;color:#000}.xbar span{display:block;text-align:center;overflow:hidden;white-space:nowrap}
+.fchat{max-height:140px;overflow:auto;margin-top:10px;font-size:14px;display:grid;gap:3px}
+.board.blind .pc{visibility:hidden}
 .badge{position:absolute;top:-7%;right:-7%;width:clamp(16px,3.3vmin,30px);height:clamp(16px,3.3vmin,30px);border-radius:50%;z-index:4;display:grid;place-items:center;color:#fff;font:900 clamp(9px,1.75vmin,16px)/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.06em;box-shadow:0 1px 3px rgba(0,0,0,.45);pointer-events:none;overflow:hidden}
 .badge[data-len="2"]{font-size:clamp(8px,1.5vmin,14px);letter-spacing:-.1em}
 .badge svg{width:68%;height:68%;display:block}
@@ -221,12 +232,14 @@ details summary{cursor:pointer;font-weight:600}
 .wk .bar i{background:var(--bad)}
 </style>
 <section class="side" id="side">
+<div class="card wbar hidden" id="wbar"><div class="row" style="justify-content:space-between"><b id="wTitle">Today’s workout</b><span class="row" style="gap:6px"><button id="wSkip">Skip step</button><button id="wStop">Stop</button></span></div><div class="bar" style="margin-top:8px"><i id="wBar"></i></div><div class="note" id="wSub" style="margin-top:6px"></div></div>
 
 <!-- ============ HOME ============ -->
 <div class="panel" id="p-home">
   <div class="card">
     <h1 class="big" id="hGreet">Your training today</h1>
     <p class="note" id="hSub">Short, focused sessions. Tap any item to start.</p>
+    <div class="row" style="margin:4px 0 12px"><button class="pri" id="hWorkout" style="min-height:48px;font-size:16px">Start today’s workout (about 15 min)</button><span class="pill" id="hStreak"></span></div>
     <div class="list" id="hPlan"></div>
   </div>
   <div class="card" id="hWeak"></div>
@@ -245,6 +258,13 @@ details summary{cursor:pointer;font-weight:600}
     <details class="picker" id="pkBoard"><summary><span class="note">Board</span><span class="pkcur" id="sBoardCur"></span><span class="chev" aria-hidden="true">▾</span></summary><div class="bthemes" id="sBoards"></div></details>
     <details class="picker" id="pkPieces"><summary><span class="note">Pieces</span><span class="pkcur" id="sPieceCur"></span><span class="chev" aria-hidden="true">▾</span></summary><div class="bthemes" id="sPieces"></div></details>
     <p class="note" id="engInfo" style="margin:8px 0 0"></p>
+  </div>
+  <div class="card" id="syncCard">
+    <h2><span>Sync across devices</span><span class="note" id="syncState"></span></h2>
+    <p class="note" style="margin:0 0 8px">Sign in with your Lichess account and your progress follows you between your phone and computer. It also unlocks the opening explorer.</p>
+    <div class="row"><button class="pri" id="liSignIn">Sign in with Lichess</button><button id="syncNow" class="hidden">Sync now</button><button id="liSignOut" class="hidden">Sign out</button></div>
+    <div class="row hidden" id="syncChoice" style="margin-top:8px"><span class="note grow">This device and your account both have progress. Which should win?</span><button id="useCloud">Use my account’s</button><button id="useLocal">Use this device’s</button></div>
+    <div class="msg" id="syncMsg"></div>
   </div>
   <div class="card">
     <h2><span>Backup &amp; app</span></h2>
@@ -287,7 +307,8 @@ details summary{cursor:pointer;font-weight:600}
       <div class="acc"><div><span class="note" id="rWName">White</span><b id="rWAcc">–</b><div class="cnt" id="rWCnt"></div></div><div><span class="note" id="rBName">Black</span><b id="rBAcc">–</b><div class="cnt" id="rBCnt"></div></div></div>
       <div class="coach" id="rBook" style="margin-top:12px;font-size:15px"></div>
       <div class="graph" id="rGraph" style="margin-top:12px" title="Click to jump to a move"><svg id="rGraphSvg"></svg></div>
-      <div class="row" style="margin-top:12px"><button class="pri" id="rFix">Fix my mistakes</button><button id="rNext">Next mistake ▶</button><button id="rAnalyze">Open in analysis</button></div>
+      <div class="row" id="rKeys" style="margin-top:10px;gap:6px"></div>
+      <div class="row" style="margin-top:12px"><button class="pri" id="rFix">Fix my mistakes</button><button id="rNext">Next mistake ▶</button><button id="rAnalyze">Open in analysis</button><button id="rPlayHere">Play from this move</button><button id="rSaveLine">Save opening to repertoire</button></div>
     </div>
     <div class="card"><div class="coach" id="rCoach">Step through the game with the arrows, or click a move.</div></div>
     <div class="card"><h2><span>Moves</span></h2><div class="moves" id="rMoves"></div></div>
@@ -330,6 +351,7 @@ details summary{cursor:pointer;font-weight:600}
       <label>Colour <select id="pCol"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label>
       <label>Clock <select id="pTc"><option value="0">No clock</option><option value="300+3">5+3</option><option value="600+5">10+5</option><option value="900+10">15+10</option></select></label>
       <label>Start <select id="pStart"><option value="std">Standard</option><option value="960">Chess960</option></select></label>
+      <label>Style <select id="pStyle"><option value="sf">Stockfish</option><option value="human">Human-like</option><option value="london">London lover</option><option value="attacker">Attacker</option><option value="trader">Trader</option><option value="solid">Solid defender</option><option value="coffee">Coffeehouse (tricky)</option></select></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="pri" id="pGo">Start game</button></div>
   </div>
@@ -384,7 +406,7 @@ details summary{cursor:pointer;font-weight:600}
 <!-- ============ NOTATION ============ -->
 <div class="panel" id="p-notation">
   <div class="card">
-    <div class="tabs" id="nModes"><button data-n="find">Find the square</button><button data-n="name">Name the square</button><button data-n="read">Play the move</button><button data-n="write">Write the move</button></div>
+    <div class="tabs" id="nModes"><button data-n="find">Find the square</button><button data-n="name">Name the square</button><button data-n="read">Play the move</button><button data-n="write">Write the move</button><button data-n="calc">Calculate</button><button data-n="blind">Blindfold</button></div>
     <div class="row" style="margin-top:10px"><label>Board from <select id="nSide"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label><label><input type="checkbox" id="nCoords"> Show coordinates</label></div>
   </div>
   <div class="card center">
@@ -453,6 +475,48 @@ details summary{cursor:pointer;font-weight:600}
   </div>
 </div>
 
+<!-- ============ PROGRESS ============ -->
+<div class="panel" id="p-progress">
+  <div class="card"><h2><span>Training streak</span><span class="pill" id="prStreak"></span></h2><div class="heat" id="prHeat"></div><div class="note" id="prHeatNote" style="margin-top:6px"></div></div>
+  <div class="card"><h2><span>Puzzle rating</span><span class="note" id="prPzNow"></span></h2><div class="chart" id="prPz"></div></div>
+  <div class="card"><h2><span>Your online rating</span><span class="note" id="prRtNow"></span></h2><div class="chart" id="prRt"></div><div class="row" id="prRtKeys" style="margin-top:6px"></div></div>
+  <div class="card"><h2><span>Game accuracy</span><span class="note" id="prAccNow"></span></h2><div class="chart" id="prAcc"></div></div>
+  <div class="card"><h2><span>Weak spots: last 30 days vs before</span></h2><div id="prWeak"></div></div>
+</div>
+
+<!-- ============ FRIEND ============ -->
+<div class="panel" id="p-friend">
+  <div class="card" id="fSetup">
+    <h3>Play a friend</h3>
+    <p class="note" style="margin:0 0 8px">Create a game, send the link, and play in real time.</p>
+    <div class="row"><label>I play <select id="fCol"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></label><button class="pri" id="fCreate">Create game</button></div>
+    <div class="msg" id="fMsg"></div>
+  </div>
+  <div class="card hidden" id="fGame">
+    <h3 id="fStatus">Waiting for your friend…</h3>
+    <div class="row" id="fLinkRow" style="margin-top:6px"><input type="text" id="fLink" readonly class="grow" aria-label="Game link"><button id="fCopy">Copy link</button></div>
+    <div class="row" style="margin-top:10px"><button id="fDraw">Offer draw</button><button id="fResign" class="warnb">Resign</button><button id="fRematch" class="hidden pri">Rematch</button><button id="fLeave">Leave</button></div>
+    <div class="row hidden" id="fDrawOffer" style="margin-top:8px"><span class="grow">Your friend offers a draw.</span><button class="pri" id="fDrawYes">Accept</button><button id="fDrawNo">Decline</button></div>
+    <div class="fchat" id="fChat"></div>
+    <div class="row" style="margin-top:6px"><input type="text" id="fSay" placeholder="Say something…" class="grow" maxlength="200" aria-label="Chat message"><button id="fSend">Send</button></div>
+  </div>
+  <div class="card"><h2><span>Moves</span></h2><div class="moves" id="fMoves"></div></div>
+</div>
+
+<!-- ============ GUESS THE MOVE ============ -->
+<div class="panel" id="p-guess">
+  <div id="gsHome" class="list"></div>
+  <div id="gsPlay" class="hidden" style="display:grid;gap:14px">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><button id="gsBack">← All games</button><span class="pill b" id="gsScore">0 pts</span></div>
+      <h3 id="gsTitle" style="margin-top:10px"></h3><div class="note" id="gsSub"></div>
+      <div class="coach" id="gsCoach" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:10px"><button id="gsHint">Hint</button><button id="gsSkip">Show the move</button></div>
+    </div>
+    <div class="card"><h2><span>Moves</span></h2><div class="moves" id="gsMoves"></div></div>
+  </div>
+</div>
+
 <!-- ============ ANALYSIS ============ -->
 <div class="panel" id="p-analyze">
   <div class="card" id="aEng">
@@ -461,13 +525,19 @@ details summary{cursor:pointer;font-weight:600}
     <div class="lines" id="aLines"></div>
     <div class="row" style="margin-top:10px"><button class="pri" id="aPlay">Play best move</button><button id="aGuess" aria-pressed="false">Guess mode: off</button></div>
   </div>
+  <div class="card" id="xCard">
+    <h2><span>Opening explorer</span><span class="tabs" id="xDb" style="padding:2px"><button data-x="lichess" class="on">Lichess</button><button data-x="masters">Masters</button></span></h2>
+    <div class="note" id="xName"></div>
+    <div id="xMoves" class="xmoves"></div>
+  </div>
   <div class="card">
     <h2><span>Search depth</span><span id="aDval">16</span></h2>
     <div class="row"><input type="range" id="aDepth" min="8" max="28" value="16" aria-label="Search depth"></div>
   </div>
   <div class="card">
     <h2><span>Moves</span></h2>
-    <div class="row" style="margin-bottom:8px"><button id="aNew">New game</button><button id="aNew960">New 960</button><button id="aReview">Review this game</button></div>
+    <div class="row" style="margin-bottom:8px"><button id="aNew">New game</button><button id="aNew960">New 960</button><button id="aReview">Review this game</button><button id="aSaveLine">Save to my repertoire</button><button id="aPlayHere">Play from here</button></div>
+    <div class="row hidden" id="aSaveRow" style="margin-bottom:8px"><input type="text" id="aLineName" placeholder="Line name" class="grow"><select id="aLineSide"><option value="w">I play White</option><option value="b">I play Black</option></select><button class="pri" id="aLineOk">Save</button></div>
     <div class="moves" id="aMoves"></div>
   </div>
   <div class="card">
