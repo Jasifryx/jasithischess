@@ -12,4 +12,5 @@ Connected to Cloudflare Workers Builds: every push to `main` redeploys automatic
 When you change files in `public/`, also bump `VERSION` in `public/sw.js` so installed copies pick up the update.
 
 ## Credits
+Piece sets from Lichess (lila/public/piece): Merida & Leipzig (Armando Hernandez Marroquin; GPLv2+ / freeware), Alpha (Eric Bentzen, free for personal use), California (Jerry S., CC BY-NC-SA 4.0), Cardinal, Staunty, Maestro (sadsnake1, CC BY-NC-SA 4.0), Chessnut (Alexis Luengas, Apache 2.0), Companion (David L. Brown, freeware), Fantasy, Celtic, Spatial (Maurizio Monge, MIT), Papercut (Nikolay Anzarov, CC BY 4.0), Pixel (therealqtpi, AGPLv3+), Retro/rhosgfx (RhosGFX, CC0), Shapes (flugsio, CC BY-SA 4.0), Letters (usolando, AGPLv3+).
 Stockfish (GPL-3.0) via stockfish.js by Nathan Rugg · chess.js (BSD-2) · cburnett pieces (GPL-2.0+) via Lichess.

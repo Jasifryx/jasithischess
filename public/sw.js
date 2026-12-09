@@ -1,6 +1,6 @@
 /* Jasithis Chess offline cache. Bump VERSION when files change. */
-const VERSION = 'jc-2026-12-08b';
-const ASSETS = ['./', './index.html', './pieces.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
+const VERSION = 'jc-2026-12-08c';
+const ASSETS = ['./', './index.html', './pieces.css', './piecesets.css', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './js/chess.js', './js/data.js', './js/core.js', './js/coach.js', './js/app.js',
   './engine/stockfish-19-lite-single.js', './engine/stockfish-19-lite-single.wasm', './engine/stockfish-19-lite.js', './engine/stockfish-19-lite.wasm',
   './sounds/move-self.mp3', './sounds/move-opponent.mp3', './sounds/capture.mp3', './sounds/castle.mp3', './sounds/move-check.mp3', './sounds/promote.mp3', './sounds/premove.mp3', './sounds/game-start.mp3', './sounds/game-end.mp3', './sounds/correct.mp3', './sounds/incorrect.mp3', './sounds/puzzle-correct.mp3', './sounds/puzzle-wrong.mp3'];
