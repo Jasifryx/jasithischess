@@ -142,7 +142,13 @@ $('sSound').onchange = e => store.set('sound', e.target.checked);
 $('sVol').value = Math.round(store.get('vol', 0.35) * 100); $('sVol').oninput = e => C.setVolume(+e.target.value / 100); $('sVol').onchange = () => C.sound('move');
 function applyBoard() { document.documentElement.dataset.board = store.get('boardTheme', 'walnut'); }
 applyBoard();
-$('sBoard').value = store.get('boardTheme', 'walnut'); $('sBoard').onchange = e => { store.set('boardTheme', e.target.value); applyBoard(); };
+const BOARD_THEMES = [["walnut", "Walnut", "#f0d9b5", "#b58863"], ["green", "Tournament", "#eeeed2", "#769656"], ["blue", "Ice blue", "#dee3e6", "#8ca2ad"], ["slate", "Slate", "#d9d9d9", "#8b8f94"], ["ocean", "Ocean", "#e1ecf4", "#5a8bb8"], ["purple", "Purple", "#efe6f7", "#8877b7"], ["coral", "Coral", "#f6e7d8", "#d98a6c"], ["pink", "Bubblegum", "#fbe4ec", "#e490b1"], ["olive", "Olive", "#ecebd1", "#9da36b"], ["sand", "Sandcastle", "#f2e3c4", "#c99b5f"], ["night", "Night", "#9aa4b6", "#4c566a"], ["dusk", "Dusk", "#c8b8d8", "#6c5a8a"], ["tan", "Tan", "#ebd7b3", "#a9784f"], ["cherry", "Cherry", "#f3dcd2", "#a8584e"], ["mint", "Mint", "#e6f2e9", "#6fae8f"], ["wood", "Wood grain", "#e8c99b", "#a8703f"], ["marble", "Marble", "#ece9e4", "#9c9a96"], ["newsprint", "Newsprint", "#ffffff", "#9b9b9b"]];
+function renderThemes() {
+  const cur = store.get('boardTheme', 'walnut');
+  $('sBoards').innerHTML = BOARD_THEMES.map(([k, n, lt, dk]) => `<button data-b="${k}" class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}"><i style="--lt:${lt};--dk:${dk}" data-board-preview="${k}"><b style="background:${lt}"></b><b style="background:${dk}"></b><b style="background:${dk}"></b><b style="background:${lt}"></b></i>${esc(n)}</button>`).join('');
+}
+renderThemes();
+$('sBoards').onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; store.set('boardTheme', b.dataset.b); applyBoard(); renderThemes(); };
 $('sPremove').checked = store.get('premove', true); $('sPremove').onchange = e => store.set('premove', e.target.checked);
 function backupData() { const data = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('ct_')) data[k] = localStorage.getItem(k); } } catch (e) {} return { app: 'jasithis-chess', v: 1, saved: new Date().toString(), data }; }
 function bMsg(t, err) { $('bMsg').textContent = t; $('bMsg').className = 'msg ' + (err ? 'err' : 'ok'); }
