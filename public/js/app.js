@@ -29,6 +29,14 @@ function pvSan(fen, pv, max) {
 function moveNo(fen) { const p = fen.split(' '); return (+p[5] || 1) + (p[1] === 'w' ? '.' : '…'); }
 function sanOf(fen, uci) { const r = C.playUci(fen, uci); return r ? r.san : uci; }
 
+/* keep the current move visible inside its list without moving the page */
+function showMove(box) {
+  if (!box) return; const on = box.querySelector('a.on');
+  if (!on) { box.scrollTop = box.scrollHeight; box.scrollLeft = box.scrollWidth; return; }
+  const b = box.getBoundingClientRect(), r = on.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += (r.top - b.top) - b.height / 2 + r.height / 2;
+  if (r.left < b.left || r.right > b.right) box.scrollLeft += (r.left - b.left) - b.width / 2 + r.width / 2;
+}
 /* ---------------- shell: modes, board chrome ---------------- */
 const modes = {}; let cur = null;
 let navH = null;
@@ -56,7 +64,7 @@ function go(m, arg) {
   if (cur && modes[cur].leave) modes[cur].leave();
   cur = m;
   for (const p of document.querySelectorAll('.panel')) p.classList.toggle('on', p.id === 'p-' + m);
-  for (const b of $('nav').children) b.classList.toggle('on', b.dataset.m === m);
+  for (const b of $('nav').children) { b.classList.toggle('on', b.dataset.m === m); if (b.dataset.m === m) { const n = $('nav'); n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; } }
   $('main').classList.toggle('noboard', m === 'home');
   board.set({ movable: null, marks: {}, arrowList: [], onSquare: null, editing: null, onMove: null, premoveColor: null, onPremove: null, badge: null, coords: settings.coords, last: null });
   C.R.v960 = false; showEval(false); setBar(null); setNav(null); players('', '');
@@ -375,7 +383,7 @@ function renderReviewMoves() {
     const c = G.cls[i], cc = c && ['inacc', 'mist', 'blun'].includes(c.c) ? ' c-' + c.c : '', sym = c ? { inacc: '?!', mist: '?', blun: '??' }[c.c] || '' : '';
     h += `<a data-i="${i}" class="${i === G.cur ? 'on' : ''}${cc}">${esc(G.moves[i - 1].san)}${sym}</a> `; if (!w) n++; w = !w;
   }
-  $('rMoves').innerHTML = h; const on = $('rMoves').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  $('rMoves').innerHTML = h; showMove($('rMoves'));
 }
 $('rMoves').onclick = e => { const a = e.target.closest('a'); if (a) rGo(+a.dataset.i); };
 function rGo(i) {
@@ -401,7 +409,7 @@ function rGo(i) {
   { const top = board.orient === 'w' ? 'b' : 'w', nm = c => c === 'w' ? G.g.white : G.g.black; players(`<span><b>${esc(nm(top))}</b>${C.materialHtml(G.pos[i], top)}</span>`, `<span><b>${esc(nm(board.orient))}</b>${C.materialHtml(G.pos[i], board.orient)}</span>`); }
   const cs = $('rCursor'); if (cs) { const W = $('rGraph').clientWidth; const x = i / Math.max(1, G.pos.length - 1) * W; cs.setAttribute('x1', x); cs.setAttribute('x2', x); }
   for (const a of $('rMoves').querySelectorAll('a')) a.classList.toggle('on', +a.dataset.i === i);
-  const on = $('rMoves').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  showMove($('rMoves'));
 }
 $('rBack').onclick = () => showList();
 $('rNext').onclick = () => { for (let k = 1; k <= G.pos.length; k++) { const i = (G.cur + k) % G.pos.length; const c = G.cls[i]; if (c && c.mover === G.g.userColor && ['inacc', 'mist', 'blun'].includes(c.c)) { rGo(i); return; } } };
@@ -741,7 +749,7 @@ function pRender() {
   board.set({ fen, last: last ? [last.from, last.to] : null, movable: live && P.on && !P.over && fen.split(' ')[1] === P.me ? P.me : null, onMove: mv => pUserMove(mv), arrowList: [], premoveColor: live && P.on && !P.over && store.get('premove', true) ? P.me : null, onPremove: m => { P.pre = m; }, marks: P.pre ? { [P.pre.from]: 'pre', [P.pre.to]: 'pre' } : {} });
   const fp = P.line[0].fen.split(' '); let n = +fp[5] || 1, w = fp[1] === 'w', h = '';
   for (let i = 1; i < P.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; else if (i === 1) h += `<span class="n">${n}…</span>`; h += `<a data-i="${i}" class="${i === idx ? 'on' : ''}">${esc(P.line[i].san)}</a> `; if (!w) n++; w = !w; }
-  $('pMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; if (live) $('pMoves').scrollTop = 1e6;
+  $('pMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; showMove($('pMoves'));
   pPlayers();
   if (!live) { $('pStatus').textContent = 'Looking back'; $('pSub').textContent = `Move ${Math.ceil(idx / 2)} of ${Math.ceil((P.line.length - 1) / 2)} — press ⏭ to return to the game.`; return; }
   if (!P.over) { $('pStatus').textContent = fen.split(' ')[1] === P.me ? 'Your move' : 'Stockfish is thinking…'; $('pSub').textContent = C.inCheck(fen) ? 'Check!' : ''; }
@@ -854,7 +862,7 @@ function oStep(i) {
   if (i < O.mv.length) { const n = O.mv[i]; board.arrows([{ from: n.from, to: n.to, color: '#3a7bd5', w: 12, op: .45 }]); }
   const note = i ? O.L.notes[i] : null;
   $('oTCoach').innerHTML = i === 0 ? `Press <b>Next move</b> to step through. The faint blue arrow shows what comes next.${(D.IDEAS[O.L.course.id] || [])[0] ? `<div class="why"><b>The big idea:</b> ${esc(D.IDEAS[O.L.course.id][0])}</div>` : ''}` : `<span class="k">${moveNo(O.fens[i - 1])} ${esc(m.san)}</span>${note ? ' — ' + esc(note) : ''}${i === O.fens.length - 1 ? `<div class="why"><b>The plan from here:</b> ${esc(D.PLANS[O.L.line.id] || '')}</div><span class="note">End of the line. Now drill it!</span>` : ''}`;
-  $('oTMoves').innerHTML = oMovesHtml(i, true);
+  $('oTMoves').innerHTML = oMovesHtml(i, true); showMove($('oTMoves'));
 }
 $('oTMoves').onclick = e => { const a = e.target.closest('a'); if (a && O.mode === 'learn') oStep(+a.dataset.i); };
 $('oNextMv').onclick = () => oStep(O.idx + 1); $('oPrev').onclick = () => oStep(O.idx - 1);
@@ -1131,7 +1139,7 @@ function kRender() {
   board.set({ fen, last: last ? [last.from, last.to] : null, movable: live && K.on && !K.over && !K.waiting && fen.split(' ')[1] === K.me ? K.me : null, onMove: mv => kUser(mv), badge: bm && bsq ? { sq: bsq, cls: bm.c } : null, arrowList: live ? board.arrowList : [] });
   const fp = K.line[0].fen.split(' '); let n = 1, w = true, h = '';
   for (let i = 1; i < K.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; const m = K.marks[i]; h += `<a data-i="${i}" class="${i === idx ? 'on' : ''}">${esc(K.line[i].san)}${m ? C.badgeHtml(m.c, 'mini') : ''}</a> `; if (!w) n++; w = !w; }
-  $('kMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; if (live) $('kMoves').scrollTop = 1e6;
+  $('kMoves').innerHTML = h || '<span class="note">No moves yet.</span>'; showMove($('kMoves'));
   const oc = K.me === 'w' ? 'b' : 'w', topMe = board.orient !== K.me;
   const me = `<b>You</b>${C.materialHtml(fen, K.me)}`, op = `<b>Stockfish 19</b> <span class="note">L${K.lvl}</span>${C.materialHtml(fen, oc)}`;
   players(`<span>${topMe ? me : op}</span>`, `<span>${topMe ? op : me}</span>`);
@@ -1322,7 +1330,7 @@ function aUpdate(keepEngine) {
   const fp = A.line[0].fen.split(' '); let n = +fp[5] || 1, w = fp[1] === 'w', h = '';
   for (let i = 1; i < A.line.length; i++) { if (w) h += `<span class="n">${n}.</span>`; else if (i === 1) h += `<span class="n">${n}…</span>`; h += `<a data-i="${i}" class="${i === A.cur ? 'on' : ''}">${esc(A.line[i].san)}</a> `; if (!w) n++; w = !w; }
   $('aMoves').innerHTML = h || '<span class="note">No moves yet — drag a piece to start.</span>';
-  const on = $('aMoves').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  showMove($('aMoves'));
   if (!keepEngine) aAnalyse(); else aRender(); aSave();
 }
 $('aMoves').onclick = e => { const a = e.target.closest('a'); if (a) aGo(+a.dataset.i); };

@@ -476,6 +476,49 @@ details summary{cursor:pointer;font-weight:600}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:70;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.on{opacity:1}
 </style>
+<style>
+.plr:empty{min-height:0;padding:0}
+/* ---------- phones and small tablets ---------- */
+@media (max-width:900px){
+  .topin{padding:4px 8px;gap:8px}
+  .brand img{width:26px;height:26px}
+  nav button{min-height:36px;padding:0 11px;font-size:14px}
+  .wrap{padding:6px 6px calc(76px + env(safe-area-inset-bottom))}
+  .main{gap:10px}
+  .bwrap{grid-template-columns:12px minmax(0,1fr);gap:5px;max-width:max(260px,calc(100svh - 150px));min-width:0}
+  .panel > p.note{display:none}
+  .bwrap.noeval{grid-template-columns:minmax(0,1fr)}
+  .evalbar span{display:none}
+  .plr{min-height:30px;padding:1px 2px 1px 17px;font-size:14px}
+  .plr .clk{font-size:16px;padding:1px 8px}
+  .mat .pc{width:16px;height:16px;margin-right:-6px}
+  /* move controls live in a bar fixed to the bottom of the screen */
+  .boardbar{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--panel) 95%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);gap:6px;flex-wrap:nowrap}
+  .boardbar button{flex:1;min-height:48px;min-width:0;font-size:18px}
+  .side,.panel{gap:10px}
+  .card{padding:12px;border-radius:10px}
+  .card h3{font-size:16px}
+  .coach{font-size:15px}
+  .lbl{font-size:18px}
+  .row{gap:6px}
+  button{min-height:40px;padding:0 12px;font-size:14px}
+  h1.big{font-size:26px}
+  /* move lists become one swipeable line */
+  .moves{max-height:none;white-space:nowrap;overflow-x:auto;overflow-y:hidden;line-height:2.3;scrollbar-width:none}
+  .moves::-webkit-scrollbar{display:none}
+  .card:has(> .moves){padding:4px 10px}
+  .card:has(> .moves) > h2{display:none}
+  /* most useful card first, right under the board */
+  #gReview > .card:has(#rCoach){order:1} #gReview > .card:has(#rMoves){order:2} #gReview > .card:first-child{order:3} #rSummary{order:4}
+  #p-puzzles > .card:nth-child(2){order:1} #p-puzzles > .card:nth-child(1){order:2} #p-puzzles > .card:nth-child(3){order:3}
+  #kGame{order:1} #p-coach > .card:has(#kMoves){order:2} #kSum{order:3}
+  #p-notation > .card:nth-child(2){order:1} #p-notation > .card:nth-child(1){order:2} #p-notation > .card:nth-child(3){order:3}
+  #p-analyze > #aEng{order:1} #p-analyze > .card:has(#aMoves){order:2} #p-analyze > .card:has(#aDepth){order:3} #p-analyze > .card:has(#aPaste){order:4}
+  #oTrain > .card:has(#oTMoves){order:2}
+  .graph{height:80px}
+  .acc b{font-size:22px}
+}
+</style>
 <div class="promo" id="promo"><div id="promoBox"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
